@@ -1,8 +1,36 @@
+import React from "react";
+import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
+
 export default function GlobalHeader() {
+  let navTexts = ["Home", "Shop", "About us", "Contact"];
+  let icons = [
+    "fa-solid fa-magnifying-glass",
+    "fa-solid fa-arrow-right-from-bracket",
+    "fa-regular fa-heart",
+    "fa-solid fa-cart-shopping",
+  ];
   return (
-    <header>
+    <header className="font-oswald flex items-center justify-between py-[20px] px-[50px]">
       <div className="logoPart">
         <img src="./logo.svg" alt="" />
+      </div>
+      <div className="navPart max-[1200px]:hidden">
+        <nav className="flex gap-[20px]">
+          {navTexts.map((text) => (
+            <p className="font-oswald text-[20px]" key={text}>
+              {text}
+            </p>
+          ))}
+        </nav>
+      </div>
+      <div className="gap-[20px] flex items-center">
+        {icons.map((icon) => (
+          <i className={`${icon} text-[15px] text-gray-700 border border-gray-400 rounded-[12px] p-2 w-[33px] h-[33px] cursor-pointer`} key={icon}></i>
+        ))}
+        <div className="flex">
+          <img src="./en.svg" alt="" className="w-[20px] h-[20px]"/>
+          <i className="fa-solid fa-angle-down"></i>
+        </div>
       </div>
     </header>
   );

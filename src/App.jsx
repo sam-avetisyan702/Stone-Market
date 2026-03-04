@@ -1,9 +1,12 @@
+import { BrowserRouter, Routes, Route } from "react-router-dom";
 import GlobalHeader from "./components/GlobalHeader";
 function App() {
   return (
-    <>
-      <GlobalHeader />
-    </>
+    <BrowserRouter>
+      <GlobalHeader>
+        {/* <Route path="/" element={<Home />} /> */}
+      </GlobalHeader>
+    </BrowserRouter>
   );
 }
 
