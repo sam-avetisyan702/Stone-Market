@@ -13,7 +13,7 @@ export default function GlobalHeader() {
   return (
     <header className="font-oswald flex items-center justify-between py-[20px] px-[50px] bg-[white]">
       <div className="logoPart">
-        <img src="./logo.svg" alt="" />
+        <img className="w-[176px] h-[44px]" src="./logo.svg" alt="" />
       </div>
       <div className="navPart max-[1200px]:hidden">
         <nav className="flex gap-[20px]">
