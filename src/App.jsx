@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { Home } from "./pages/Home";
 import GlobalHeader from "./components/GlobalHeader";
-import Home from "./components/HomeMain";
+
 function App() {
   return (
     <BrowserRouter>
@@ -9,7 +10,7 @@ function App() {
           <Route path="/" element={<Home />} />
         </Routes>
       </GlobalHeader>
-      <Home/>
+      <Home />
     </BrowserRouter>
   );
 }

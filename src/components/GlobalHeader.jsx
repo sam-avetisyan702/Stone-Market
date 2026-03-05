@@ -37,4 +37,3 @@ export default function GlobalHeader() {
   );
 }
 
-//   const { data: levelUpData } = useGetDB("levelUpData");
