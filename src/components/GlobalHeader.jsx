@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Link } from "react-router-dom";
 
 export default function GlobalHeader() {
   let navTexts = ["Home", "Shop", "About us", "Contact"];
+  let navLinks = ["/", "/shop", "/about", "/contact"];
   let icons = [
     "fa-solid fa-magnifying-glass",
     "fa-solid fa-arrow-right-from-bracket",
@@ -10,16 +11,16 @@ export default function GlobalHeader() {
     "fa-solid fa-cart-shopping",
   ];
   return (
-    <header className="font-oswald flex items-center justify-between py-[20px] px-[50px]">
+    <header className="font-oswald flex items-center justify-between py-[20px] px-[50px] bg-[white]">
       <div className="logoPart">
         <img src="./logo.svg" alt="" />
       </div>
       <div className="navPart max-[1200px]:hidden">
         <nav className="flex gap-[20px]">
-          {navTexts.map((text) => (
-            <p className="font-oswald text-[20px]" key={text}>
+          {navTexts.map((text, index) => (
+            <Link to={navLinks[index]} className="font-oswald text-[20px]" key={text}>
               {text}
-            </p>
+            </Link>
           ))}
         </nav>
       </div>
