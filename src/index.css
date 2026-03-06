@@ -7,3 +7,8 @@
 @theme {
   --font-oswald: "Oswald", sans-serif;
 }
+
+body {
+  background-color: #101920;
+  margin: 0;
+}

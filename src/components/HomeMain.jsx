@@ -6,7 +6,7 @@ export default function HomeMain() {
   const { data: designers } = useGetDB("designers");
 
   return (
-    <main className="bg-[#f5f5f5] min-h-screen w-full">
+    <main className="bg-[#f5f5f5] w-full">
       <div className="grid grid-cols-1 min-[1200px]:grid-cols-[360px_1fr] gap-6 max-w-[1600px] mx-auto p-[30px]">
         <div className="hidden min-[1200px]:flex flex-col gap-1 bg-white rounded-[40px] shadow-sm overflow-hidden self-start sticky top-6">
           {prdTypes &&
@@ -85,7 +85,7 @@ export default function HomeMain() {
         </div>
       </div>
 
-      <div className="max-w-[1400px] mx-auto pb-16">
+      <div className="max-w-[1400px] mx-auto pb-10">
         <h1 className="text-[50px] font-oswald text-center mt-[30px] uppercase">
           DESIGNERS
         </h1>
@@ -121,7 +121,7 @@ export default function HomeMain() {
         </div>
       </div>
 
-      <div className="bg-[#101920] py-20 px-6 flex justify-center">
+      <div className="bg-[#101920] pt-20 pb-10 px-6 flex justify-center">
         <div className="max-w-[1400px] w-full flex flex-col lg:flex-row items-stretch justify-between gap-12">
           <div className="border h-[500px] border-gray-700 w-full lg:max-w-[520px] rounded-[20px] p-8 bg-[#16212a]">
             <h2 className="text-white font-oswald text-[35px] mb-4 uppercase tracking-wider">

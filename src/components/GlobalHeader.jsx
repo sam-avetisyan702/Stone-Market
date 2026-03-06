@@ -24,7 +24,7 @@ export default function GlobalHeader() {
           ))}
         </nav>
       </div>
-      <div className="gap-[20px] flex items-center">
+      <div className="gap-[20px] flex items-center max-[480px]:gap-[5px]">
         {icons.map((icon) => (
           <i className={`${icon} text-[15px] text-gray-700 border border-gray-400 rounded-[12px] p-2 w-[33px] h-[33px] cursor-pointer`} key={icon}></i>
         ))}
