@@ -17,6 +17,44 @@ export default function ShopMain() {
           </div>
         ))}
       </div>
+      <div className="bg-white py-10 px-6">
+        <div className="max-w-[1400px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          {products?.map((item, index) => (
+            <div
+              key={index}
+              className="bg-white rounded-[20px] shadow-sm border border-gray-100 overflow-hidden flex flex-col group hover:shadow-md transition-shadow"
+            >
+              <div className="relative aspect-[4/3]">
+                <img
+                  src={item.img}
+                  alt={item.text}
+                  className="w-full h-full object-cover"
+                />
+                <button className="absolute top-4 right-4 w-10 h-10 bg-white/80 backdrop-blur-sm rounded-full flex items-center justify-center text-gray-600 hover:text-red-500 transition-colors">
+                  <i className="fa-regular fa-heart"></i>
+                </button>
+              </div>
+              <div className="p-5 flex flex-col flex-grow">
+                <h3 className="font-bold text-[16px] text-[#1a1a1a] mb-2">
+                  {item.text}
+                </h3>
+                <p className="text-gray-500 text-[13px] leading-snug mb-4 line-clamp-2">
+                  {item.description}
+                </p>
+
+                <div className="mt-auto flex justify-between items-center">
+                  <span className="font-bold text-[18px] text-[#1a1a1a]">
+                    {item.price}
+                  </span>
+                  <button className="w-10 h-10 border border-[#00c389] rounded-[12px] flex items-center justify-center text-[#00c389] hover:bg-[#00c389] hover:text-white transition-all">
+                    <i className="fa-solid fa-cart-plus"></i>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
     </main>
   );
 }
