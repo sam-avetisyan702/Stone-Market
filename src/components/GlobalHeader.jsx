@@ -6,7 +6,7 @@ export default function GlobalHeader() {
 
   let navTexts = ["Home", "Shop", "Designers", "About us", "Contact"];
   let navLinks = ["/", "/shop", "/designers", "/about", "/contact"];
-  
+
   let icons = [
     "fa-solid fa-magnifying-glass",
     "fa-solid fa-arrow-right-from-bracket",
@@ -26,7 +26,11 @@ export default function GlobalHeader() {
       <div className="navPart max-[1200px]:hidden">
         <nav className="flex gap-[20px]">
           {navTexts.map((text, index) => (
-            <Link to={navLinks[index]} className="font-oswald text-[20px]" key={text}>
+            <Link
+              to={navLinks[index]}
+              className="font-oswald text-[20px]"
+              key={text}
+            >
               {text}
             </Link>
           ))}
@@ -41,8 +45,8 @@ export default function GlobalHeader() {
           ></i>
         ))}
 
-        <i 
-          onClick={() => setIsOpen(true)} 
+        <i
+          onClick={() => setIsOpen(true)}
           className="fa-solid fa-bars text-[15px] text-gray-700 border border-gray-400 rounded-[12px] p-2 w-[33px] h-[33px] cursor-pointer min-[1200px]:hidden"
         ></i>
 
@@ -51,36 +55,52 @@ export default function GlobalHeader() {
           <i className="fa-solid fa-angle-down"></i>
         </div>
       </div>
-      <div 
-        className={`fixed inset-0 bg-black/30 transition-opacity duration-300 ${isOpen ? "opacity-100 visible" : "opacity-0 invisible"}`} 
+      <div
+        className={`fixed inset-0 bg-black/30 transition-opacity duration-300 ${isOpen ? "opacity-100 visible" : "opacity-0 invisible"}`}
         onClick={() => setIsOpen(false)}
       ></div>
 
-      <div className={`fixed top-0 right-0 h-full w-[300px] bg-white shadow-2xl z-[60] transform transition-transform duration-300 ease-in-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}>
+      <div
+        className={`fixed top-0 right-0 h-full w-[300px] bg-white shadow-2xl z-[60] transform transition-transform duration-300 ease-in-out ${isOpen ? "translate-x-0" : "translate-x-full"}`}
+      >
         <div className="p-6 flex justify-end">
-          <i 
-            onClick={() => setIsOpen(false)} 
+          <i
+            onClick={() => setIsOpen(false)}
             className="fa-solid fa-xmark text-2xl cursor-pointer text-gray-600 hover:text-black"
           ></i>
         </div>
 
         <nav className="flex flex-col gap-6 px-10 mt-4">
           {navTexts.map((text, index) => (
-            <Link 
-              to={navLinks[index]} 
-              key={text} 
+            <Link
+              to={navLinks[index]}
+              key={text}
               onClick={() => setIsOpen(false)}
               className="text-[22px] font-oswald text-gray-800 hover:text-[#00c389] transition-colors"
             >
               {text}
             </Link>
           ))}
-          <Link to="/privacy" className="text-[18px] text-gray-500 mt-4">Privacy policy</Link>
+          <Link to="/privacy" className="text-[18px] text-gray-500 mt-4">
+            Privacy policy
+          </Link>
         </nav>
         <div className="absolute bottom-10 left-10 flex gap-4">
-          <img src="./am.svg" className="w-6 h-6 rounded-full cursor-pointer shadow-sm" alt="AM" />
-          <img src="./ru.svg" className="w-6 h-6 rounded-full cursor-pointer shadow-sm" alt="RU" />
-          <img src="./en.svg" className="w-6 h-6 rounded-full cursor-pointer shadow-sm" alt="EN" />
+          <img
+            src="./am.svg"
+            className="w-6 h-6 rounded-full cursor-pointer shadow-sm"
+            alt="AM"
+          />
+          <img
+            src="./ru.svg"
+            className="w-6 h-6 rounded-full cursor-pointer shadow-sm"
+            alt="RU"
+          />
+          <img
+            src="./en.svg"
+            className="w-6 h-6 rounded-full cursor-pointer shadow-sm"
+            alt="EN"
+          />
         </div>
       </div>
     </header>
