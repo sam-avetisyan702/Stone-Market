@@ -1,16 +1,17 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { Home } from "./pages/Home";
+import Shop from "./pages/Shop";
 import GlobalHeader from "./components/GlobalHeader";
 import GlobalFooter from "./components/GlobalFooter";
+
 function App() {
   return (
     <BrowserRouter>
-      <GlobalHeader>
-        <Routes>
-          <Route path="/" element={<Home />} />
-        </Routes>
-      </GlobalHeader>
-      <Home />
+      <GlobalHeader />
+      <Routes>
+        <Route path="/" element={<Home />} />
+        <Route path="/shop" element={<Shop />} />
+      </Routes>
       <GlobalFooter />
     </BrowserRouter>
   );
