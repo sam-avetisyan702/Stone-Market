@@ -5,7 +5,7 @@ export default function GlobalHeader() {
   const [isOpen, setIsOpen] = useState(false);
 
   let navTexts = ["Home", "Shop", "Designers", "About us", "Contact"];
-  let navLinks = ["/", "/shop", "/designers", "/about", "/contact"];
+  let navLinks = ["/", "/shop", "/design", "/about-us", "/contact"];
 
   let icons = [
     "fa-solid fa-magnifying-glass",

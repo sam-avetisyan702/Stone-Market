@@ -1,7 +1,7 @@
 import React from "react";
 import HomeMain from "../components/HomeMain";
 
-export function Home() {
+export default function Home() {
   return (
     <>
       <HomeMain />;
