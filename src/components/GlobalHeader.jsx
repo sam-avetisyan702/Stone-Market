@@ -7,11 +7,11 @@ export default function GlobalHeader() {
   let navTexts = ["Home", "Shop", "Designers", "About us", "Contact"];
   let navLinks = ["/", "/shop", "/design", "/about-us", "/contact"];
 
-  let icons = [
-    "fa-solid fa-magnifying-glass",
-    "fa-solid fa-arrow-right-from-bracket",
-    "fa-regular fa-heart",
-    "fa-solid fa-cart-shopping",
+  const icons = [
+    { class: "fa-solid fa-magnifying-glass" },
+    { class: "fa-solid fa-arrow-right-from-bracket", link: "/chat" },
+    { class: "fa-regular fa-heart" },
+    { class: "fa-solid fa-cart-shopping" },
   ];
 
   return (
@@ -38,11 +38,12 @@ export default function GlobalHeader() {
       </div>
 
       <div className="gap-[20px] flex items-center max-[480px]:gap-[5px]">
-        {icons.map((icon) => (
-          <i
-            className={`${icon} text-[15px] text-gray-700 border border-gray-400 rounded-[12px] p-2 w-[33px] h-[33px] cursor-pointer`}
-            key={icon}
-          ></i>
+        {icons.map((icon, index) => (
+          <Link to={icon.link} key={index}>
+            <i
+              className={`${icon.class} text-[15px] text-gray-700 border border-gray-400 rounded-[12px] p-2 w-[33px] h-[33px] cursor-pointer`}
+            ></i>
+          </Link>
         ))}
 
         <i
