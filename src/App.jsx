@@ -8,7 +8,7 @@ import Chat from "./pages/Chat";
 import Favorites from "./pages/Favorites"
 import GlobalHeader from "./components/GlobalHeader";
 import GlobalFooter from "./components/GlobalFooter";
-
+import WhishList from "./pages/WhishList";
 function App() {
   return (
     <BrowserRouter>
@@ -21,6 +21,7 @@ function App() {
         <Route path="/contact" element={<Contact />} />
         <Route path="/chat" element={<Chat />} />
         <Route path="/favorites" element={<Favorites />} />
+        <Route path="/whishlist" element={<WhishList />} />
       </Routes>
       <GlobalFooter />
     </BrowserRouter>
