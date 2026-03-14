@@ -53,7 +53,7 @@ export default function HomeMain() {
         </div>
       </div>
 
-      <div className="bg-[url(./stones.jpg)] bg-cover bg-center w-full py-16 mt-10 shadow-inner">
+      <div className="bg-[url(./stones.jpg)] bg-center w-full py-16 mt-10 shadow-inner">
         <div className="max-w-[1400px] mx-auto px-6">
           <h1 className="text-white font-oswald text-[45px] md:text-[60px] text-center mb-6 uppercase tracking-wider">
             Our Partners

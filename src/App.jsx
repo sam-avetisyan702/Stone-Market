@@ -5,6 +5,7 @@ import Design from "./pages/Design";
 import AboutUs from "./pages/AboutUs";
 import Contact from "./pages/Contact";
 import Chat from "./pages/Chat";
+import Favorites from "./pages/Favorites"
 import GlobalHeader from "./components/GlobalHeader";
 import GlobalFooter from "./components/GlobalFooter";
 
@@ -19,6 +20,7 @@ function App() {
         <Route path="/about-us" element={<AboutUs />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/chat" element={<Chat />} />
+        <Route path="/favorites" element={<Favorites />} />
       </Routes>
       <GlobalFooter />
     </BrowserRouter>
