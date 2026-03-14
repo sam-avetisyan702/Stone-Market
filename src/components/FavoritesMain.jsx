@@ -12,7 +12,7 @@ export default function FavoritesMain() {
           </h1>
 
           {favorites.length === 0 ? (
-            <p className="text-gray-500">Ձեր նախընտրածների ցուցակը դատարկ է:</p>
+            <p className="text-gray-500">There are no favorite products added at the moment.</p>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {favorites.map((item) => (
