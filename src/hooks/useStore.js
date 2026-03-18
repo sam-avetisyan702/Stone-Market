@@ -91,6 +91,14 @@ const useStore = create(
     }),
     { name: "stone-market-storage" },
   ),
+  { 
+      name: "stone-market-storage",
+      partialize: (state) => ({ 
+        favorites: state.favorites, 
+        wishlist: state.wishlist, 
+        cart: state.cart 
+      }),
+    },
 );
 
 export default useStore;
