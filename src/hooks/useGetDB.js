@@ -16,7 +16,12 @@ export function useGetDB(dbName) {
         if (snapshot.exists()) {
           const val = snapshot.val();
           const values =
-            val && typeof val === "object" ? Object.values(val) : [val];
+            val && typeof val === "object"
+              ? Object.entries(val).map(([key, value]) => ({
+                  id: key,
+                  ...value,
+                }))
+              : [val];
           setData(values);
         } else {
           setData([]);
