@@ -54,9 +54,9 @@ const PrdDetailsMain = () => {
           <div className="flex flex-col md:flex-row gap-12">
             <div className="w-full md:w-1/2 relative">
               <img
-                src={`${process.env.PUBLIC_URL}/images/${product.img}`}
+                src={`/${product.img}`}
                 alt={product.title}
-                className="w-full rounded-[32px] shadow-sm object-cover aspect-square"
+                className="w-full rounded-[32px] shadow-sm object-cover object-center aspect-[4/3]"
               />
               <button
                 onClick={() => toggleFavorite(product)}
@@ -76,9 +76,42 @@ const PrdDetailsMain = () => {
               <h1 className="text-4xl font-bold text-slate-800 uppercase italic mb-4">
                 {product.title}
               </h1>
-              <p className="text-gray-600 leading-relaxed text-lg mb-8">
+              <p className="text-gray-600 leading-relaxed text-lg mb-4">
                 {product.description}
               </p>
+
+              <div className="flex flex-col gap-2 mb-6 text-gray-500 text-sm">
+                {product.category && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Category:</span> {product.category}
+                  </span>
+                )}
+                {product.type && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Type:</span> {product.type}
+                  </span>
+                )}
+                {product.material && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Material:</span> {product.material}
+                  </span>
+                )}
+                {product.dimensions && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Dimensions:</span> {product.dimensions}
+                  </span>
+                )}
+                {product.weight && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Weight:</span> {product.weight}
+                  </span>
+                )}
+                {product.color && (
+                  <span>
+                    <span className="font-semibold text-gray-700">Color:</span> {product.color}
+                  </span>
+                )}
+              </div>
 
               <div className="mb-8">
                 <span className="text-4xl font-black text-slate-900">
