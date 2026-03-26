@@ -1,281 +1,274 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { auth, db, googleProvider, rtdb } from "../firebaseConfig";
 import { signInWithPopup, signOut, onAuthStateChanged } from "firebase/auth";
 import {
-  collection,
-  addDoc,
-  query,
-  orderBy,
-  limit,
-  onSnapshot,
-  serverTimestamp,
+  collection, addDoc, query, orderBy, limit, onSnapshot, serverTimestamp, doc, setDoc, where, deleteDoc
 } from "firebase/firestore";
 import {
-  ref,
-  onValue,
-  set,
-  onDisconnect,
-  serverTimestamp as rtdbServerTimestamp,
+  ref, onValue, set, onDisconnect, serverTimestamp as rtdbServerTimestamp,
 } from "firebase/database";
+
+const getConversationId = (uid1, uid2) => [uid1, uid2].sort().join("_");
+
+const Avatar = ({ src, name, size = "w-9 h-9", status = null }) => (
+  <div className="relative shrink-0 group">
+    <div className={`${size} rounded-xl overflow-hidden border border-white/10 bg-[#1c2128] flex items-center justify-center shadow-lg transition-all duration-300 group-hover:ring-1 group-hover:ring-[#7eff38]/40`}>
+      {src ? (
+        <img src={src} alt="" className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110" />
+      ) : (
+        <span className="text-white font-bold text-xs uppercase">{name?.[0] || "?"}</span>
+      )}
+    </div>
+    {status === "online" && (
+      <div className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-[#7eff38] border-2 border-[#0d1117] rounded-full shadow-[0_0_5px_#7eff38]">
+        <span className="absolute inset-0 rounded-full bg-[#7eff38] animate-ping opacity-40"></span>
+      </div>
+    )}
+  </div>
+);
 
 export default function ChatMain() {
   const [user, setUser] = useState(null);
+  const [onlineUsers, setOnlineUsers] = useState([]);
+  const [selectedUser, setSelectedUser] = useState(null);
   const [messages, setMessages] = useState([]);
   const [newMessage, setNewMessage] = useState("");
-  const [onlineUsers, setOnlineUsers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
+  const [appNotification, setAppNotification] = useState(null);
+  const [activeFilter, setActiveFilter] = useState("all");
+  
   const scrollRef = useRef(null);
+  const chatContainerRef = useRef(null);
+  const audioRef = useRef(new Audio("https://assets.mixkit.co/active_storage/sfx/2358/2358-preview.mp3"));
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
+    const unsub = onAuthStateChanged(auth, async (u) => {
+      setUser(u);
+      setLoading(false);
+      if (u) {
+        await setDoc(doc(db, "users", u.uid), {
+          uid: u.uid, displayName: u.displayName, photoURL: u.photoURL, lastActive: serverTimestamp(),
+        }, { merge: true });
+      }
     });
-    return () => unsubscribe();
+    return () => unsub();
   }, []);
+
   useEffect(() => {
     if (!user) return;
-
-    const userStatusRef = ref(rtdb, `status/${user.uid}`);
-    const connectedRef = ref(rtdb, ".info/connected");
-
-    const unsub = onValue(connectedRef, (snap) => {
-      if (!snap.val()) return;
-
-      onDisconnect(userStatusRef).set({
-        state: "offline",
-        displayName: user.displayName,
-        photoURL: user.photoURL,
-        lastChanged: rtdbServerTimestamp(),
-      });
-
-      set(userStatusRef, {
-        state: "online",
-        displayName: user.displayName,
-        photoURL: user.photoURL,
-        lastChanged: rtdbServerTimestamp(),
+    const q = query(collection(db, "conversations"), where("members", "array-contains", user.uid));
+    return onSnapshot(q, (snapshot) => {
+      snapshot.docChanges().forEach((change) => {
+        if (change.type === "modified") {
+          const data = change.doc.data();
+          if (data.lastSenderId !== user.uid && (!selectedUser || getConversationId(user.uid, selectedUser.uid) !== change.doc.id)) {
+            showInAppNotification(data.lastSenderName, data.lastMessage, data.lastSenderPhoto);
+          }
+        }
       });
     });
+  }, [user, selectedUser]);
 
-    return () => unsub();
-  }, [user]);
-  useEffect(() => {
-    if (!user) return;
-
-    const statusRef = ref(rtdb, "status");
-
-    const unsub = onValue(statusRef, (snap) => {
-      const data = snap.val() || {};
-      const online = Object.entries(data)
-        .filter(([, u]) => u.state === "online")
-        .map(([uid, u]) => ({ uid, ...u }));
-      setOnlineUsers(online);
-    });
-
-    return () => unsub();
-  }, [user]);
-  useEffect(() => {
-    if (!user) return;
-
-    const q = query(
-      collection(db, "messages"),
-      orderBy("createdAt"),
-      limit(50),
-    );
-
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      const allMessages = snapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }));
-      setMessages(allMessages);
-    });
-
-    return () => unsubscribe();
-  }, [user]);
-
-  useEffect(() => {
-    scrollRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
-
-  const login = () => {
-    signInWithPopup(auth, googleProvider).catch((error) =>
-      console.error(error),
-    );
+  const showInAppNotification = (sender, text, photo) => {
+    audioRef.current.play().catch(() => {});
+    setAppNotification({ sender, text, photo });
+    setTimeout(() => setAppNotification(null), 5000);
   };
+
+  useEffect(() => {
+    if (!user) return;
+    const statusRef = ref(rtdb, `status/${user.uid}`);
+    onValue(ref(rtdb, ".info/connected"), (snap) => {
+      if (!snap.val()) return;
+      onDisconnect(statusRef).set({ state: "offline", lastChanged: rtdbServerTimestamp() });
+      set(statusRef, { state: "online", displayName: user.displayName, photoURL: user.photoURL, lastChanged: rtdbServerTimestamp() });
+    });
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    return onValue(ref(rtdb, "status"), (snap) => {
+      const data = snap.val() || {};
+      setOnlineUsers(Object.entries(data)
+        .filter(([uid, u]) => u.state === "online" && uid !== user.uid)
+        .map(([uid, u]) => ({ uid, ...u })));
+    });
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || !selectedUser) { setMessages([]); return; }
+    const convId = getConversationId(user.uid, selectedUser.uid);
+    const q = query(collection(db, "conversations", convId, "messages"), orderBy("createdAt"), limit(50));
+    return onSnapshot(q, (snap) => {
+      const newMessages = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      
+      const container = chatContainerRef.current;
+      const isAtBottom = container && (container.scrollHeight - container.scrollTop <= container.clientHeight + 100);
+
+      setMessages(newMessages);
+
+      if (isAtBottom || newMessages[newMessages.length - 1]?.uid === user.uid) {
+        setTimeout(() => {
+          scrollRef.current?.scrollIntoView({ behavior: "smooth" });
+        }, 100);
+      }
+    });
+  }, [user, selectedUser]);
 
   const sendMessage = async (e) => {
     e.preventDefault();
-    if (newMessage.trim() === "") return;
-
+    if (!newMessage.trim() || !selectedUser) return;
+    const convId = getConversationId(user.uid, selectedUser.uid);
+    const text = newMessage;
+    setNewMessage("");
     try {
-      await addDoc(collection(db, "messages"), {
-        text: newMessage,
-        uid: user.uid,
-        displayName: user.displayName,
-        createdAt: serverTimestamp(),
+      await addDoc(collection(db, "conversations", convId, "messages"), {
+        text, uid: user.uid, displayName: user.displayName, createdAt: serverTimestamp(),
       });
-      setNewMessage("");
-    } catch (error) {
-      console.error(error);
-    }
+      await setDoc(doc(db, "conversations", convId), {
+        members: [user.uid, selectedUser.uid],
+        lastMessage: text,
+        lastMessageAt: serverTimestamp(),
+        lastSenderId: user.uid,
+        lastSenderName: user.displayName,
+        lastSenderPhoto: user.photoURL
+      }, { merge: true });
+    } catch (err) { console.error(err); }
   };
 
-  if (!user) {
-    return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-[url('./lightgreen-bg.png')] bg-cover bg-center">
-        <div className="max-w-[400px] w-full p-8 flex flex-col items-center text-center bg-white/10 backdrop-blur-xl border border-white/20 rounded-3xl shadow-2xl">
-          <div className="mb-6">
-            <img
-              src="./sm-logo.png"
-              alt="Logo"
-              className="w-20 h-20 rounded-2xl object-cover shadow-lg"
-            />
-          </div>
-          <h1 className="text-3xl font-black text-white mb-2 tracking-tight">
-            Stone <span className="text-[#7eff38]">Chat</span>
-          </h1>
-          <p className="text-gray-200 mb-8 text-sm leading-relaxed">
-            Բարի գալուստ: Մուտք գործելու համար օգտագործեք ձեր Google հաշիվը:
-          </p>
-          <button
-            onClick={login}
-            className="w-full flex items-center justify-center gap-3 py-4 rounded-xl bg-white text-gray-700 font-semibold shadow-lg transition-all active:scale-95"
-          >
-            <svg className="w-6 h-6" viewBox="0 0 48 48">
-              <path
-                fill="#EA4335"
-                d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
-              />
-              <path
-                fill="#4285F4"
-                d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24s.92 7.54 2.56 10.78l7.97-6.19z"
-              />
-              <path
-                fill="#34A853"
-                d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
-              />
-            </svg>
-            Login with Google
-          </button>
-        </div>
+  const deleteMessage = async (msgId) => {
+    if (!selectedUser || !user) return;
+    const convId = getConversationId(user.uid, selectedUser.uid);
+    try {
+      await deleteDoc(doc(db, "conversations", convId, "messages", msgId));
+    } catch (err) { console.error(err); }
+  };
+
+  const filteredUsers = useMemo(() => {
+    return onlineUsers
+      .filter(u => u.displayName?.toLowerCase().includes(searchQuery.toLowerCase()))
+      .filter(u => activeFilter === "all" ? true : u.state === activeFilter);
+  }, [onlineUsers, searchQuery, activeFilter]);
+
+  if (loading) return (
+    <div className="h-screen bg-[#0d1117] flex items-center justify-center">
+      <div className="w-8 h-8 border-2 border-[#7eff38]/10 border-t-[#7eff38] rounded-full animate-spin"></div>
+    </div>
+  );
+
+  if (!user) return (
+    <div className="h-screen flex items-center justify-center bg-[#0d1117] font-sans">
+      <div className="relative z-10 w-full max-w-sm p-10 bg-white/5 backdrop-blur-3xl border border-white/10 rounded-[40px] shadow-2xl flex flex-col items-center">
+        <h1 className="text-4xl font-black text-white mb-2 tracking-tighter uppercase italic">Stone<span className="text-[#7eff38]">Chat</span></h1>
+        <button onClick={() => signInWithPopup(auth, googleProvider)} className="w-full py-4 bg-[#7eff38] rounded-xl font-bold text-black transition-all duration-300 hover:scale-[1.02] active:scale-95">
+          Authorize Neural Link
+        </button>
       </div>
-    );
-  }
+    </div>
+  );
 
   return (
-    <div className="bg-[url('./green-bg.png')] bg-cover bg-center h-screen w-full flex flex-col items-center justify-center p-0 sm:p-4">
-      <div className="w-full max-w-[1000px] h-full sm:h-[90vh] flex flex-col bg-white/10 backdrop-blur-2xl sm:rounded-3xl border-0 sm:border border-white/20 shadow-2xl overflow-hidden relative">
-        {/* Header */}
-        <header className="flex justify-between items-center p-4 bg-white/10 backdrop-blur-md border-b border-white/10">
-          <h1 className="text-xl font-bold text-white tracking-tight">
-            Stone Chat
-          </h1>
-
-          {/* Online users count */}
-          <div className="flex items-center gap-2 text-white text-xs">
-            <span className="w-2 h-2 rounded-full bg-[#7eff38] animate-pulse" />
-            <span>{onlineUsers.length} online</span>
+    <div className="h-screen w-full flex bg-[#0d1117] p-0 sm:p-4 lg:p-6 relative overflow-hidden font-sans">
+      <div className="w-full max-w-[1300px] mx-auto h-full flex bg-[#161b22]/60 sm:rounded-[35px] border border-white/5 overflow-hidden backdrop-blur-xl shadow-2xl relative">
+        <div className={`${isSidebarOpen ? "flex w-full md:w-[320px]" : "hidden md:flex md:w-[320px]"} flex-col border-r border-white/5 bg-[#0d1117]/40 z-10`}>
+          <div className="p-6 flex justify-between items-center bg-[#161b22]/40 border-b border-white/5">
+            <h1 className="text-white font-black text-lg uppercase italic tracking-tighter">Stone<span className="text-[#7eff38]">Chat</span></h1>
+            <button onClick={() => signOut(auth)} className="p-2 text-white/20 hover:text-red-500 transition-colors">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M17 16l4-4m0 0l-4-4m4 4H7" /></svg>
+            </button>
           </div>
-
-          <button
-            onClick={() => signOut(auth)}
-            className="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg transition-all text-xs font-bold active:scale-95"
-          >
-            Log Out
-          </button>
-        </header>
-
-        <div className="px-4 py-2 bg-black/5 text-white/70 text-[12px]">
-          Մուտք է գործել՝{" "}
-          <span className="text-white font-bold">{user.displayName}</span>
-        </div>
-        {onlineUsers.length > 0 && (
-          <div className="px-4 py-2 bg-black/10 border-b border-white/10 flex items-center gap-2 overflow-x-auto">
-            <span className="text-white/50 text-[11px] shrink-0">Օնլայն՝</span>
-            {onlineUsers.map((u) => (
-              <div
-                key={u.uid}
-                className="relative shrink-0"
-                title={u.displayName}
-              >
-                {u.photoURL ? (
-                  <img
-                    src={u.photoURL}
-                    alt={u.displayName}
-                    className="w-7 h-7 rounded-full border-2 border-[#7eff38]"
-                  />
-                ) : (
-                  <div className="w-7 h-7 rounded-full bg-[#7eff38]/30 border-2 border-[#7eff38] flex items-center justify-center text-white text-[10px] font-bold">
-                    {u.displayName?.[0]}
-                  </div>
-                )}
-                <span className="absolute bottom-0 right-0 w-2 h-2 bg-[#7eff38] rounded-full border border-black" />
-              </div>
+          <div className="px-5 pt-6 mb-4">
+            <input type="text" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder="Search node..." className="w-full bg-white/5 border border-white/5 rounded-xl py-3 px-4 text-white text-xs outline-none focus:border-[#7eff38]/30 transition-all" />
+          </div>
+          <div className="flex-1 overflow-y-auto px-4 space-y-1.5 custom-scrollbar">
+            {filteredUsers.map(u => (
+              <button key={u.uid} onClick={() => { setSelectedUser(u); setIsSidebarOpen(false); }} className={`group w-full p-3.5 rounded-2xl flex items-center gap-4 transition-all ${selectedUser?.uid === u.uid ? "bg-[#7eff38] shadow-lg shadow-[#7eff38]/10" : "hover:bg-white/5"}`}>
+                <Avatar src={u.photoURL} name={u.displayName} status="online" size="w-10 h-10" />
+                <div className="text-left flex-1 min-w-0">
+                  <p className={`font-bold text-sm truncate ${selectedUser?.uid === u.uid ? "text-black" : "text-white"}`}>{u.displayName}</p>
+                </div>
+              </button>
             ))}
           </div>
-        )}
-
-        <div className="flex-1 overflow-y-auto p-4 flex flex-col gap-3">
-          {messages.map((msg) => {
-            const isMine = msg.uid === user.uid;
-            const isOnline = onlineUsers.some((u) => u.uid === msg.uid);
-
-            return (
-              <div
-                key={msg.id}
-                className={`flex flex-col ${isMine ? "items-end" : "items-start"}`}
-              >
-                <div
-                  className={`max-w-[85%] sm:max-w-[70%] p-3 rounded-2xl text-white shadow-md ${
-                    isMine
-                      ? "bg-[#05ad5c] rounded-tr-none"
-                      : "bg-gray-800 rounded-tl-none"
-                  }`}
-                >
-                  {!isMine && (
-                    <div className="flex items-center gap-1 mb-1">
-                      <span className="text-[10px] opacity-70 font-bold uppercase">
-                        {msg.displayName}
-                      </span>
-                      <span
-                        className={`w-1.5 h-1.5 rounded-full ${
-                          isOnline ? "bg-[#7eff38]" : "bg-gray-500"
-                        }`}
-                        title={isOnline ? "Օնլայն" : "Օֆլայն"}
-                      />
-                    </div>
-                  )}
-                  <p className="break-words leading-relaxed text-sm">
-                    {msg.text}
-                  </p>
-                </div>
+          <div className="p-5 mt-auto border-t border-white/5">
+            <div className="flex items-center gap-3.5 p-3 rounded-2xl bg-white/5 border border-white/5">
+              <Avatar src={user.photoURL} name={user.displayName} status="online" size="w-8 h-8" />
+              <div className="flex-1 min-w-0">
+                <p className="text-white text-xs font-bold truncate tracking-tight">{user.displayName}</p>
+                <span className="text-[#7eff38] text-[8px] uppercase font-black tracking-widest animate-pulse">Root Node</span>
               </div>
-            );
-          })}
-          <div ref={scrollRef} />
+            </div>
+          </div>
         </div>
 
-        <form
-          onSubmit={sendMessage}
-          className="p-4 bg-black/20 backdrop-blur-xl flex gap-2 items-center"
-        >
-          <input
-            className="flex-1 bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-white/50 outline-none focus:border-[#7eff38]/50 transition-all text-sm"
-            value={newMessage}
-            onChange={(e) => setNewMessage(e.target.value)}
-            placeholder="Գրեք հաղորդագրություն..."
-          />
-          <button
-            type="submit"
-            className="bg-[#03fc84] hover:bg-[#02d16d] text-white px-6 py-3 rounded-xl font-black transition-all active:scale-95 shadow-lg text-sm uppercase"
-          >
-            Send
-          </button>
-        </form>
+        <div className={`flex-1 flex flex-col ${!selectedUser && "hidden md:flex"} bg-[#0d1117]/20 relative z-10`}>
+          {selectedUser ? (
+            <>
+              <div className="p-5 md:p-6 border-b border-white/5 flex items-center justify-between bg-[#161b22]/40 backdrop-blur-xl sticky top-0 z-20">
+                <div className="flex items-center gap-4">
+                  <button onClick={() => setIsSidebarOpen(true)} className="md:hidden text-white bg-white/5 p-2.5 rounded-xl hover:bg-white/10 transition-all">←</button>
+                  <Avatar src={selectedUser.photoURL} name={selectedUser.displayName} size="w-10 h-10" status="online" />
+                  <div>
+                    <h2 className="text-white font-bold text-base tracking-tight leading-none">{selectedUser.displayName}</h2>
+                    <span className="text-[#7eff38] text-[9px] font-black uppercase tracking-widest opacity-80 mt-1 block">Session Secure</span>
+                  </div>
+                </div>
+              </div>
+
+              <div ref={chatContainerRef} className="flex-1 overflow-y-auto p-6 space-y-5 custom-scrollbar bg-black/5">
+                {messages.map((msg) => {
+                  const isMe = msg.uid === user.uid;
+                  return (
+                    <div key={msg.id} className={`flex ${isMe ? "justify-end" : "justify-start"} group/msg`}>
+                      <div className={`max-w-[75%] flex flex-col ${isMe ? "items-end" : "items-start"}`}>
+                        <div className="flex items-center gap-2">
+                          {isMe && (
+                            <button onClick={() => deleteMessage(msg.id)} className="opacity-0 group-hover/msg:opacity-100 p-1.5 text-white/20 hover:text-red-500 transition-all bg-white/5 rounded-lg">
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                            </button>
+                          )}
+                          <div className={`px-5 py-3 rounded-2xl shadow-xl text-[13px] font-semibold ${isMe ? "bg-[#7eff38] text-black rounded-tr-none" : "bg-[#21262d] text-white border border-white/5 rounded-tl-none shadow-black/30"}`}>
+                            {msg.text}
+                          </div>
+                          {!isMe && (
+                            <button onClick={() => deleteMessage(msg.id)} className="opacity-0 group-hover/msg:opacity-100 p-1.5 text-white/20 hover:text-red-500 transition-all bg-white/5 rounded-lg">
+                              <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[8px] font-black uppercase mt-1.5 opacity-20">{msg.createdAt?.toDate ? new Date(msg.createdAt.toDate()).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) : '...'}</p>
+                      </div>
+                    </div>
+                  );
+                })}
+                <div ref={scrollRef} />
+              </div>
+
+              <div className="p-6">
+                <form onSubmit={sendMessage} className="max-w-4xl mx-auto flex gap-3.5 items-center">
+                  <div className="flex-1 bg-white/5 border border-white/10 rounded-2xl px-5 py-2.5 focus-within:border-[#7eff38]/40 transition-all flex items-center">
+                    <input type="text" value={newMessage} onChange={(e) => setNewMessage(e.target.value)} className="flex-1 bg-transparent py-2 text-white text-xs font-bold outline-none" placeholder="Inject data stream..." />
+                  </div>
+                  <button className="w-12 h-12 bg-[#7eff38] text-black rounded-xl font-black flex items-center justify-center hover:scale-105 active:scale-95 transition-all">
+                    <svg className="w-5 h-5 transform rotate-90" fill="currentColor" viewBox="0 0 20 20"><path d="M10.894 2.553a1 1 0 00-1.788 0l-7 14a1 1 0 001.169 1.409l5-1.429A1 1 0 009 15.571V11a1 1 0 112 0v4.571a1 1 0 00.725.962l5 1.428a1 1 0 001.17-1.408l-7-14z" /></svg>
+                  </button>
+                </form>
+              </div>
+            </>
+          ) : (
+            <div className="flex-1 flex flex-col items-center justify-center text-center p-12 opacity-30">
+              <h2 className="text-white text-3xl font-black uppercase tracking-tighter italic mb-4">Quantum Gateway</h2>
+            </div>
+          )}
+        </div>
       </div>
+
+      <style>{`
+        .custom-scrollbar::-webkit-scrollbar { width: 3px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(126,255,56,0.05); border-radius: 10px; }
+      `}</style>
     </div>
   );
 }

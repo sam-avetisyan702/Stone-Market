@@ -1,5 +1,4 @@
 import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
 import { getFirestore } from "firebase/firestore";
 import { getDatabase } from "firebase/database";
 import {
@@ -8,19 +7,18 @@ import {
   browserPopupRedirectResolver,
   GoogleAuthProvider,
 } from "firebase/auth";
+import { getMessaging, isSupported } from "firebase/messaging";
 
-const firebaseConfig = {
+export const firebaseConfig = {
   apiKey: "AIzaSyBRPT62qqcTMGRJBP3kSrxZRV-G14-5rHc",
   authDomain: "stonemarket-eaadf.firebaseapp.com",
-  databaseURL: "https://stonemarket-eaadf-default-rtdb.firebaseio.com",
   projectId: "stonemarket-eaadf",
   storageBucket: "stonemarket-eaadf.firebasestorage.app",
   messagingSenderId: "1066960505247",
-  appId: "1:1066960505247:web:76f552e7ee62411ef4d5aa",
-  measurementId: "G-DF6QM4W24T"
+  appId: "1:1066960505247:web:2f036720f7725964894ad7",
 };
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 export const auth = initializeAuth(app, {
   persistence: browserLocalPersistence,
@@ -30,3 +28,8 @@ export const auth = initializeAuth(app, {
 export const db = getFirestore(app);
 export const rtdb = getDatabase(app);
 export const googleProvider = new GoogleAuthProvider();
+
+export const getMessagingInstance = async () => {
+  const supported = await isSupported();
+  return supported ? getMessaging(app) : null;
+};
