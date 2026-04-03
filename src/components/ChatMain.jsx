@@ -78,9 +78,7 @@ export default function ChatMain() {
   const [incomingCall, setIncomingCall] = useState(null);
   const [callState, setCallState] = useState("idle"); // idle, calling, ringing, connected
   const [isMuted, setIsMuted] = useState(false);
-  const [isVideoEnabled, setIsVideoEnabled] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
-  const [showCallTypeSelector, setShowCallTypeSelector] = useState(false);
 
   const scrollRef = useRef(null);
   const localVideoRef = useRef(null);
@@ -88,7 +86,6 @@ export default function ChatMain() {
   const peerConnectionRef = useRef(null);
   const localStreamRef = useRef(null);
   const callTimerRef = useRef(null);
-  const ringtoneRef = useRef(null);
 
   // WebRTC կարգավորումներ
   const rtcConfig = {
@@ -126,18 +123,6 @@ export default function ChatMain() {
     });
   }, [user]);
 
-  // Մաքրել հին զանգերը երբ օգտատերը միանում է
-  useEffect(() => {
-    if (!user) return;
-
-    const cleanupOldCalls = async () => {
-      const userCallRef = ref(rtdb, `calls/${user.uid}`);
-      await remove(userCallRef);
-    };
-
-    cleanupOldCalls();
-  }, [user]);
-
   // Մուտքային զանգերի լսարկում
   useEffect(() => {
     if (!user) return;
@@ -145,70 +130,42 @@ export default function ChatMain() {
     const callsRef = ref(rtdb, `calls/${user.uid}`);
     return onValue(callsRef, (snapshot) => {
       const callData = snapshot.val();
-
-      // Անտեսել հին զանգերը (ավելի քան 30 վայրկյան առաջ)
-      if (callData) {
-        const callAge = Date.now() - (callData.timestamp || 0);
-        if (callAge > 30000) {
-          remove(callsRef);
-          return;
-        }
-      }
-
       if (callData && callData.type === "offer" && !isCallActive) {
         setIncomingCall(callData);
         setCallState("ringing");
+        // Զանգի ձայն (կարող եք ավելացնել)
         playRingtone();
-      } else if (!callData && callState === "ringing") {
-        // Զանգը չեղարկվել է
-        stopRingtone();
-        setIncomingCall(null);
-        setCallState("idle");
       }
     });
-  }, [user, isCallActive, callState]);
+  }, [user, isCallActive]);
 
   const playRingtone = () => {
-    try {
-      stopRingtone();
-      const audio = new Audio(
-        "data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAACBhYqFbF1fdJivrJBhNjVgodDbq2EcBj+a2/LDciUFLIHO8tiJNwgZaLvt559NEAxQp+PwtmMcBjiR1/LMeSwFJHfH8N2QQAoUXrTp66hVFApGn+DyvmwhBSuBzvLZiTYIGGS36+OhTgwOUKXi8LZjHAU5kdXzzHgrBSF1xe/glEILElyx6OyrWBUIRJre8cBxJAUuhM/y24o4CBhjtuvjpFAMDFCh4u+2ZB0FOIzU8s1+LwUfccPu45hEDBFYrOfrr1wXB0GY3fHCdCYGLIHN8t2LPAYYY7Xr5KVSDAxPn+LvuGccBTiJ0/PQgDIGHm/A7eSaSQwRVqnn7LJhGgg+lt3xw3YnBSx+zPLfi0AKGGG06+WnUw0LTZzi7rtoIAU2hNDz0YU2Bhxrve3mnEoLEFOm5+6zYxsJPJLa8cR4KwUqfMny4IxDCxdetOvmqlURCkmf4e+8aiEFM4HM8tSIOQcbY7Tr6KdVDQpLm9/us20jBzaAzfPTiDoGHGi56+ihUAwOS5jd7r1vJAcyhM7z1Ic5Bxtisuvpq1YOCUaV3O+/ciMHNH3J8tiLOwgaYLLr6q5aEQlBkdnuxHgsBStzy/HdkD8KEFux6+yxYB0IPY3Y8sV+MAYqedDy34xBCxlfsevstmMcCDuI0/PJgDMGKHLJ8d+SRRA",
-      );
-      audio.loop = true;
-      audio.volume = 0.5;
-      ringtoneRef.current = audio;
-      audio.play().catch((e) => console.log("Ringtone error:", e));
-    } catch (e) {
-      console.log("Ringtone error:", e);
-    }
+    // Կարող եք ավելացնել զանգի ձայն
+    const audio = new Audio("/ringtone.mp3");
+    audio.loop = true;
+    audio.play().catch(() => {});
   };
 
   const stopRingtone = () => {
-    if (ringtoneRef.current) {
-      ringtoneRef.current.pause();
-      ringtoneRef.current.currentTime = 0;
-      ringtoneRef.current = null;
-    }
+    // Կանգնեցնել զանգի ձայնը
   };
 
   // Զանգ սկսել
-  const initiateCall = async (withVideo = false) => {
+  const initiateCall = async () => {
     if (!selectedUser || selectedUser.isGroup) return;
 
     try {
-      setShowCallTypeSelector(false);
       setCallState("calling");
       setIsCallActive(true);
-      setIsVideoEnabled(withVideo);
 
       // Ստանալ տեղական մեդիա stream
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: withVideo,
+        video: true,
         audio: true,
       });
 
       localStreamRef.current = stream;
-      if (localVideoRef.current && withVideo) {
+      if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
 
@@ -254,27 +211,18 @@ export default function ChatMain() {
         from: user.uid,
         fromName: user.displayName,
         fromPhoto: user.photoURL,
-        withVideo: withVideo,
         timestamp: Date.now(),
       });
 
       // Լսարկել պատասխանը
       const answerRef = ref(rtdb, `calls/${user.uid}`);
-      const unsubscribe = onValue(answerRef, async (snapshot) => {
+      onValue(answerRef, async (snapshot) => {
         const data = snapshot.val();
-        if (
-          data &&
-          data.type === "answer" &&
-          peerConnection.signalingState !== "closed"
-        ) {
-          try {
-            const answer = new RTCSessionDescription(data.answer);
-            await peerConnection.setRemoteDescription(answer);
-            setCallState("connected");
-            startCallTimer();
-          } catch (e) {
-            console.error("Error setting remote description:", e);
-          }
+        if (data && data.type === "answer" && peerConnection) {
+          const answer = new RTCSessionDescription(data.answer);
+          await peerConnection.setRemoteDescription(answer);
+          setCallState("connected");
+          startCallTimer();
         } else if (data && data.type === "reject") {
           endCall();
         }
@@ -288,25 +236,11 @@ export default function ChatMain() {
       onValue(remoteCandidatesRef, (snapshot) => {
         snapshot.forEach((childSnapshot) => {
           const candidate = new RTCIceCandidate(childSnapshot.val());
-          if (peerConnection.signalingState !== "closed") {
-            peerConnection
-              .addIceCandidate(candidate)
-              .catch((e) => console.log("ICE error:", e));
-          }
+          peerConnection.addIceCandidate(candidate);
         });
       });
-
-      // Timeout - եթե 30 վայրկյանից ոչ մեկը չի պատասխանել
-      setTimeout(() => {
-        if (callState === "calling") {
-          endCall();
-        }
-      }, 30000);
     } catch (error) {
       console.error("Error initiating call:", error);
-      alert(
-        "Չհաջողվեց սկսել զանգը։ Խնդրում ենք ստուգել տեսախցիկի և միկրոֆոնի թույլտվությունները։",
-      );
       endCall();
     }
   };
@@ -319,16 +253,15 @@ export default function ChatMain() {
       stopRingtone();
       setCallState("connected");
       setIsCallActive(true);
-      setIsVideoEnabled(incomingCall.withVideo || false);
 
       // Ստանալ տեղական մեդիա stream
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: incomingCall.withVideo || false,
+        video: true,
         audio: true,
       });
 
       localStreamRef.current = stream;
-      if (localVideoRef.current && incomingCall.withVideo) {
+      if (localVideoRef.current) {
         localVideoRef.current.srcObject = stream;
       }
 
@@ -386,11 +319,7 @@ export default function ChatMain() {
       onValue(remoteCandidatesRef, (snapshot) => {
         snapshot.forEach((childSnapshot) => {
           const candidate = new RTCIceCandidate(childSnapshot.val());
-          if (peerConnection.signalingState !== "closed") {
-            peerConnection
-              .addIceCandidate(candidate)
-              .catch((e) => console.log("ICE error:", e));
-          }
+          peerConnection.addIceCandidate(candidate);
         });
       });
 
@@ -398,7 +327,6 @@ export default function ChatMain() {
       startCallTimer();
     } catch (error) {
       console.error("Error accepting call:", error);
-      alert("Չհաջողվեց ընդունել զանգը։");
       endCall();
     }
   };
@@ -441,16 +369,12 @@ export default function ChatMain() {
     if (user) {
       const callRef = ref(rtdb, `calls/${user.uid}`);
       await remove(callRef);
-
-      const candidatesRef = ref(rtdb, `calls/${user.uid}/candidates`);
-      await remove(candidatesRef);
     }
 
     setIsCallActive(false);
     setCallState("idle");
     setCallDuration(0);
     setIsMuted(false);
-    setIsVideoEnabled(false);
     stopRingtone();
   };
 
@@ -468,17 +392,6 @@ export default function ChatMain() {
       if (audioTrack) {
         audioTrack.enabled = !audioTrack.enabled;
         setIsMuted(!audioTrack.enabled);
-      }
-    }
-  };
-
-  // Վիդեոն միացնել/անջատել
-  const toggleVideo = () => {
-    if (localStreamRef.current) {
-      const videoTrack = localStreamRef.current.getVideoTracks()[0];
-      if (videoTrack) {
-        videoTrack.enabled = !videoTrack.enabled;
-        setIsVideoEnabled(videoTrack.enabled);
       }
     }
   };
@@ -635,54 +548,6 @@ export default function ChatMain() {
 
   return (
     <div className="h-screen w-full flex bg-[#0d1117] md:p-4 overflow-hidden font-sans text-white">
-      {/* Զանգի տիպի ընտրություն */}
-      {showCallTypeSelector && (
-        <div className="fixed inset-0 z-[125] bg-black/90 backdrop-blur-lg flex items-center justify-center p-4">
-          <div className="bg-[#161b22] border border-white/10 rounded-3xl p-8 max-w-sm w-full mx-4 shadow-2xl">
-            <h3 className="text-[#7eff38] font-black uppercase mb-6 text-center text-lg">
-              Ընտրել զանգի տիպը
-            </h3>
-
-            <div className="space-y-3">
-              <button
-                onClick={() => initiateCall(false)}
-                className="w-full bg-[#7eff38] hover:bg-[#6ee028] text-black py-4 rounded-xl font-black uppercase transition-all flex items-center justify-center gap-3"
-              >
-                <svg
-                  className="w-6 h-6"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" />
-                </svg>
-                Voice Call
-              </button>
-
-              <button
-                onClick={() => initiateCall(true)}
-                className="w-full bg-white/10 hover:bg-white/20 text-white py-4 rounded-xl font-black uppercase transition-all flex items-center justify-center gap-3"
-              >
-                <svg
-                  className="w-6 h-6"
-                  fill="currentColor"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z" />
-                </svg>
-                Video Call
-              </button>
-            </div>
-
-            <button
-              onClick={() => setShowCallTypeSelector(false)}
-              className="w-full mt-4 py-3 text-xs font-black uppercase opacity-50 hover:opacity-100 transition-opacity"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
-
       {/* Մուտքային զանգի պատուհան */}
       {incomingCall && callState === "ringing" && (
         <div className="fixed inset-0 z-[120] bg-black/95 backdrop-blur-lg flex items-center justify-center">
@@ -702,10 +567,7 @@ export default function ChatMain() {
                   {incomingCall.fromName}
                 </h3>
                 <p className="text-[#7eff38] text-sm font-black uppercase tracking-widest">
-                  {incomingCall.withVideo ? "📹 Video Call" : "🎤 Voice Call"}
-                </p>
-                <p className="text-white/40 text-xs font-black uppercase mt-1">
-                  Incoming...
+                  Incoming Call...
                 </p>
               </div>
 
@@ -747,48 +609,24 @@ export default function ChatMain() {
         (callState === "calling" || callState === "connected") && (
           <div className="fixed inset-0 z-[120] bg-[#0d1117] flex flex-col">
             <div className="flex-1 relative">
-              {isVideoEnabled ? (
-                <>
-                  {/* Հեռավոր վիդեո (ամբողջ էկրանով) */}
-                  <video
-                    ref={remoteVideoRef}
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-cover bg-[#161b22]"
-                  />
+              {/* Հեռավոր վիդեո (ամբողջ էկրանով) */}
+              <video
+                ref={remoteVideoRef}
+                autoPlay
+                playsInline
+                className="w-full h-full object-cover"
+              />
 
-                  {/* Տեղային վիդեո (փոքր պատուհան) */}
-                  <div className="absolute top-6 right-6 w-32 h-48 md:w-40 md:h-56 rounded-2xl overflow-hidden border-2 border-white/20 shadow-2xl bg-[#161b22]">
-                    <video
-                      ref={localVideoRef}
-                      autoPlay
-                      playsInline
-                      muted
-                      className="w-full h-full object-cover scale-x-[-1]"
-                    />
-                  </div>
-                </>
-              ) : (
-                // Voice-only դիզայն
-                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#7eff38]/20 to-[#0d1117]">
-                  <div className="text-center">
-                    <div className="relative inline-block mb-8">
-                      <div className="w-32 h-32 md:w-40 md:h-40 rounded-full bg-[#7eff38] flex items-center justify-center text-black text-5xl md:text-6xl font-black">
-                        🎤
-                      </div>
-                      {callState === "connected" && (
-                        <div className="absolute -inset-4 rounded-full border-4 border-[#7eff38] animate-pulse opacity-30"></div>
-                      )}
-                    </div>
-                    <h2 className="text-2xl md:text-3xl font-black uppercase text-white mb-2">
-                      {selectedUser?.displayName}
-                    </h2>
-                    <p className="text-[#7eff38] text-sm font-black uppercase tracking-widest">
-                      Voice Call
-                    </p>
-                  </div>
-                </div>
-              )}
+              {/* Տեղային վիդեո (փոքր պատուհան) */}
+              <div className="absolute top-6 right-6 w-32 h-48 md:w-40 md:h-56 rounded-2xl overflow-hidden border-2 border-white/20 shadow-2xl bg-[#161b22]">
+                <video
+                  ref={localVideoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className="w-full h-full object-cover scale-x-[-1]"
+                />
+              </div>
 
               {/* Կարգավիճակ */}
               <div className="absolute top-6 left-6 bg-black/60 backdrop-blur-md px-6 py-3 rounded-full">
@@ -823,29 +661,6 @@ export default function ChatMain() {
                     )}
                   </svg>
                 </button>
-
-                {incomingCall?.withVideo && (
-                  <button
-                    onClick={toggleVideo}
-                    className={`w-16 h-16 rounded-full flex items-center justify-center transition-all ${
-                      !isVideoEnabled
-                        ? "bg-red-500 hover:bg-red-600"
-                        : "bg-white/10 hover:bg-white/20"
-                    }`}
-                  >
-                    <svg
-                      className="w-7 h-7 text-white"
-                      fill="currentColor"
-                      viewBox="0 0 24 24"
-                    >
-                      {!isVideoEnabled ? (
-                        <path d="M21 6.5l-4 4V7c0-.55-.45-1-1-1H9.82L21 17.18V6.5zM3.27 2L2 3.27 4.73 6H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.21 0 .39-.08.54-.18L19.73 21 21 19.73 3.27 2z" />
-                      ) : (
-                        <path d="M17 10.5V7c0-.55-.45-1-1-1H4c-.55 0-1 .45-1 1v10c0 .55.45 1 1 1h12c.55 0 1-.45 1-1v-3.5l4 4v-11l-4 4z" />
-                      )}
-                    </svg>
-                  </button>
-                )}
 
                 <button
                   onClick={endCall}
@@ -1214,10 +1029,9 @@ export default function ChatMain() {
                 {/* Զանգի կոճակ (միայն անհատական զրույցների համար) */}
                 {!selectedUser.isGroup && (
                   <button
-                    onClick={() => setShowCallTypeSelector(true)}
+                    onClick={initiateCall}
                     disabled={isCallActive}
                     className="w-10 h-10 rounded-full bg-[#7eff38] hover:bg-[#6ee028] disabled:opacity-30 disabled:cursor-not-allowed text-black flex items-center justify-center transition-all shadow-lg shadow-[#7eff38]/20"
-                    title="Call"
                   >
                     <svg
                       className="w-5 h-5"
