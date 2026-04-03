@@ -1,7 +1,6 @@
 import { initializeApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
 import { getDatabase } from "firebase/database";
-import { getStorage } from "firebase/storage";
 import {
   initializeAuth,
   browserLocalPersistence,
@@ -14,7 +13,6 @@ export const firebaseConfig = {
   apiKey: "AIzaSyBRPT62qqcTMGRJBP3kSrxZRV-G14-5rHc",
   authDomain: "stonemarket-eaadf.firebaseapp.com",
   projectId: "stonemarket-eaadf",
-  storageBucket: "stonemarket-eaadf.firebasestorage.app",
   messagingSenderId: "1066960505247",
   appId: "1:1066960505247:web:2f036720f7725964894ad7",
 };
@@ -28,7 +26,6 @@ export const auth = initializeAuth(app, {
 
 export const db = getFirestore(app);
 export const rtdb = getDatabase(app);
-export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 
 export const getMessagingInstance = async () => {
