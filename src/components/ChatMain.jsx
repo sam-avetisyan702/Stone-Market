@@ -11,6 +11,7 @@ import {
   doc,
   setDoc,
   addDoc,
+  deleteDoc,
 } from "firebase/firestore";
 import {
   ref,
@@ -52,6 +53,111 @@ const Avatar = ({
   </div>
 );
 
+const VoiceMessagePlayer = ({ audioUrl, isOwn, onDelete, canDelete }) => {
+  const audioRef = useRef(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [duration, setDuration] = useState(0);
+
+  const togglePlay = () => {
+    if (!audioRef.current) return;
+    if (isPlaying) {
+      audioRef.current.pause();
+    } else {
+      audioRef.current.play();
+    }
+    setIsPlaying(!isPlaying);
+  };
+
+  const handleTimeUpdate = () => {
+    if (!audioRef.current) return;
+    const pct =
+      (audioRef.current.currentTime / audioRef.current.duration) * 100;
+    setProgress(isNaN(pct) ? 0 : pct);
+  };
+
+  const handleLoadedMetadata = () => {
+    if (audioRef.current) setDuration(audioRef.current.duration);
+  };
+
+  const handleEnded = () => {
+    setIsPlaying(false);
+    setProgress(0);
+  };
+
+  const formatTime = (s) => {
+    if (!s || isNaN(s)) return "0:00";
+    const m = Math.floor(s / 60);
+    const sec = Math.floor(s % 60);
+    return `${m}:${sec.toString().padStart(2, "0")}`;
+  };
+
+  return (
+    <div
+      className={`flex items-center gap-2 px-3 py-2 rounded-2xl min-w-[180px] max-w-[260px] ${isOwn ? "bg-[#7eff38]" : "bg-[#21262d] border border-white/5"}`}
+    >
+      <audio
+        ref={audioRef}
+        src={audioUrl}
+        onTimeUpdate={handleTimeUpdate}
+        onLoadedMetadata={handleLoadedMetadata}
+        onEnded={handleEnded}
+      />
+      <button
+        onClick={togglePlay}
+        className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-all ${isOwn ? "bg-black/20 hover:bg-black/30 text-black" : "bg-[#7eff38]/20 hover:bg-[#7eff38]/30 text-[#7eff38]"}`}
+      >
+        {isPlaying ? (
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+          </svg>
+        ) : (
+          <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+        )}
+      </button>
+
+      <div className="flex-1 flex flex-col gap-1">
+        <div
+          className={`w-full h-1.5 rounded-full ${isOwn ? "bg-black/20" : "bg-white/10"}`}
+        >
+          <div
+            className={`h-full rounded-full transition-all ${isOwn ? "bg-black/50" : "bg-[#7eff38]"}`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <span
+          className={`text-[9px] font-black uppercase ${isOwn ? "text-black/60" : "text-white/40"}`}
+        >
+          {formatTime(duration)}
+        </span>
+      </div>
+
+      {canDelete && (
+        <button
+          onClick={onDelete}
+          className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 transition-all hover:scale-110 ${isOwn ? "text-black/40 hover:text-red-700" : "text-white/20 hover:text-red-500"}`}
+        >
+          <svg
+            className="w-3.5 h-3.5"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth="2.5"
+              d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+            />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+};
+
 export default function ChatMain() {
   const [user, setUser] = useState(null);
   const [allUsers, setAllUsers] = useState([]);
@@ -72,13 +178,13 @@ export default function ChatMain() {
   const [deletedUserIds, setDeletedUserIds] = useState(() => {
     return JSON.parse(localStorage.getItem("deleted_users") || "[]");
   });
-
-  // Զանգի համար state-եր
   const [isCallActive, setIsCallActive] = useState(false);
   const [incomingCall, setIncomingCall] = useState(null);
-  const [callState, setCallState] = useState("idle"); // idle, calling, ringing, connected
+  const [callState, setCallState] = useState("idle");
   const [isMuted, setIsMuted] = useState(false);
   const [callDuration, setCallDuration] = useState(0);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordingDuration, setRecordingDuration] = useState(0);
 
   const scrollRef = useRef(null);
   const localVideoRef = useRef(null);
@@ -86,13 +192,96 @@ export default function ChatMain() {
   const peerConnectionRef = useRef(null);
   const localStreamRef = useRef(null);
   const callTimerRef = useRef(null);
+  const mediaRecorderRef = useRef(null);
+  const audioChunksRef = useRef([]);
+  const recordingTimerRef = useRef(null);
 
-  // WebRTC կարգավորումներ
   const rtcConfig = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
     ],
+  };
+
+  const startRecording = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mediaRecorder = new MediaRecorder(stream);
+      mediaRecorderRef.current = mediaRecorder;
+      audioChunksRef.current = [];
+
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+
+      mediaRecorder.start();
+      setIsRecording(true);
+      setRecordingDuration(0);
+      recordingTimerRef.current = setInterval(() => {
+        setRecordingDuration((prev) => prev + 1);
+      }, 1000);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  const stopRecording = () => {
+    if (!mediaRecorderRef.current) return;
+
+    mediaRecorderRef.current.onstop = async () => {
+      const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const base64Audio = reader.result;
+        if (!selectedUser) return;
+        const convId = selectedUser.isGroup
+          ? selectedUser.id
+          : getConversationId(user.uid, selectedUser.uid);
+        const path = selectedUser.isGroup ? "groups" : "conversations";
+        await addDoc(collection(db, path, convId, "messages"), {
+          type: "voice",
+          audioData: base64Audio,
+          uid: user.uid,
+          senderName: user.displayName,
+          createdAt: serverTimestamp(),
+        });
+      };
+      reader.readAsDataURL(blob);
+
+      mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+    };
+
+    mediaRecorderRef.current.stop();
+    clearInterval(recordingTimerRef.current);
+    setIsRecording(false);
+    setRecordingDuration(0);
+  };
+
+  const cancelRecording = () => {
+    if (!mediaRecorderRef.current) return;
+    mediaRecorderRef.current.ondataavailable = null;
+    mediaRecorderRef.current.onstop = null;
+    mediaRecorderRef.current.stop();
+    mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+    audioChunksRef.current = [];
+    clearInterval(recordingTimerRef.current);
+    setIsRecording(false);
+    setRecordingDuration(0);
+  };
+
+  const deleteMessage = async (msgId) => {
+    if (!selectedUser) return;
+    const convId = selectedUser.isGroup
+      ? selectedUser.id
+      : getConversationId(user.uid, selectedUser.uid);
+    const path = selectedUser.isGroup ? "groups" : "conversations";
+    await deleteDoc(doc(db, path, convId, "messages", msgId));
+  };
+
+  const formatRecDuration = (s) => {
+    const m = Math.floor(s / 60);
+    const sec = s % 60;
+    return `${m}:${sec.toString().padStart(2, "0")}`;
   };
 
   useEffect(() => {
@@ -123,69 +312,47 @@ export default function ChatMain() {
     });
   }, [user]);
 
-  // Մուտքային զանգերի լսարկում
   useEffect(() => {
     if (!user) return;
-
     const callsRef = ref(rtdb, `calls/${user.uid}`);
     return onValue(callsRef, (snapshot) => {
       const callData = snapshot.val();
       if (callData && callData.type === "offer" && !isCallActive) {
         setIncomingCall(callData);
         setCallState("ringing");
-        // Զանգի ձայն (կարող եք ավելացնել)
         playRingtone();
       }
     });
   }, [user, isCallActive]);
 
   const playRingtone = () => {
-    // Կարող եք ավելացնել զանգի ձայն
     const audio = new Audio("/ringtone.mp3");
     audio.loop = true;
     audio.play().catch(() => {});
   };
 
-  const stopRingtone = () => {
-    // Կանգնեցնել զանգի ձայնը
-  };
+  const stopRingtone = () => {};
 
-  // Զանգ սկսել
   const initiateCall = async () => {
     if (!selectedUser || selectedUser.isGroup) return;
-
     try {
       setCallState("calling");
       setIsCallActive(true);
-
-      // Ստանալ տեղական մեդիա stream
       const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: true,
       });
-
       localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
-
-      // Ստեղծել peer connection
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       const peerConnection = new RTCPeerConnection(rtcConfig);
       peerConnectionRef.current = peerConnection;
-
-      // Ավելացնել local tracks
-      stream.getTracks().forEach((track) => {
-        peerConnection.addTrack(track, stream);
-      });
-
-      // Ստանալ remote stream
+      stream
+        .getTracks()
+        .forEach((track) => peerConnection.addTrack(track, stream));
       peerConnection.ontrack = (event) => {
-        if (remoteVideoRef.current) {
+        if (remoteVideoRef.current)
           remoteVideoRef.current.srcObject = event.streams[0];
-        }
       };
-
-      // ICE candidates
       peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
           const candidateRef = ref(
@@ -195,26 +362,17 @@ export default function ChatMain() {
           push(candidateRef, event.candidate.toJSON());
         }
       };
-
-      // Ստեղծել offer
       const offer = await peerConnection.createOffer();
       await peerConnection.setLocalDescription(offer);
-
-      // Ուղարկել offer
       const callRef = ref(rtdb, `calls/${selectedUser.uid}`);
       await set(callRef, {
         type: "offer",
-        offer: {
-          type: offer.type,
-          sdp: offer.sdp,
-        },
+        offer: { type: offer.type, sdp: offer.sdp },
         from: user.uid,
         fromName: user.displayName,
         fromPhoto: user.photoURL,
         timestamp: Date.now(),
       });
-
-      // Լսարկել պատասխանը
       const answerRef = ref(rtdb, `calls/${user.uid}`);
       onValue(answerRef, async (snapshot) => {
         const data = snapshot.val();
@@ -227,8 +385,6 @@ export default function ChatMain() {
           endCall();
         }
       });
-
-      // Լսարկել ICE candidates
       const remoteCandidatesRef = ref(
         rtdb,
         `calls/${user.uid}/candidates/${selectedUser.uid}`,
@@ -240,48 +396,31 @@ export default function ChatMain() {
         });
       });
     } catch (error) {
-      console.error("Error initiating call:", error);
       endCall();
     }
   };
 
-  // Զանգը ընդունել
   const acceptCall = async () => {
     if (!incomingCall) return;
-
     try {
       stopRingtone();
       setCallState("connected");
       setIsCallActive(true);
-
-      // Ստանալ տեղական մեդիա stream
       const stream = await navigator.mediaDevices.getUserMedia({
         video: true,
         audio: true,
       });
-
       localStreamRef.current = stream;
-      if (localVideoRef.current) {
-        localVideoRef.current.srcObject = stream;
-      }
-
-      // Ստեղծել peer connection
+      if (localVideoRef.current) localVideoRef.current.srcObject = stream;
       const peerConnection = new RTCPeerConnection(rtcConfig);
       peerConnectionRef.current = peerConnection;
-
-      // Ավելացնել local tracks
-      stream.getTracks().forEach((track) => {
-        peerConnection.addTrack(track, stream);
-      });
-
-      // Ստանալ remote stream
+      stream
+        .getTracks()
+        .forEach((track) => peerConnection.addTrack(track, stream));
       peerConnection.ontrack = (event) => {
-        if (remoteVideoRef.current) {
+        if (remoteVideoRef.current)
           remoteVideoRef.current.srcObject = event.streams[0];
-        }
       };
-
-      // ICE candidates
       peerConnection.onicecandidate = (event) => {
         if (event.candidate) {
           const candidateRef = ref(
@@ -291,27 +430,16 @@ export default function ChatMain() {
           push(candidateRef, event.candidate.toJSON());
         }
       };
-
-      // Սահմանել remote description
       const offer = new RTCSessionDescription(incomingCall.offer);
       await peerConnection.setRemoteDescription(offer);
-
-      // Ստեղծել answer
       const answer = await peerConnection.createAnswer();
       await peerConnection.setLocalDescription(answer);
-
-      // Ուղարկել answer
       const answerRef = ref(rtdb, `calls/${incomingCall.from}`);
       await set(answerRef, {
         type: "answer",
-        answer: {
-          type: answer.type,
-          sdp: answer.sdp,
-        },
+        answer: { type: answer.type, sdp: answer.sdp },
         timestamp: Date.now(),
       });
-
-      // Լսարկել ICE candidates
       const remoteCandidatesRef = ref(
         rtdb,
         `calls/${user.uid}/candidates/${incomingCall.from}`,
@@ -322,55 +450,36 @@ export default function ChatMain() {
           peerConnection.addIceCandidate(candidate);
         });
       });
-
       setIncomingCall(null);
       startCallTimer();
     } catch (error) {
-      console.error("Error accepting call:", error);
       endCall();
     }
   };
 
-  // Մերժել զանգը
   const rejectCall = async () => {
     if (!incomingCall) return;
-
     stopRingtone();
     const rejectRef = ref(rtdb, `calls/${incomingCall.from}`);
-    await set(rejectRef, {
-      type: "reject",
-      timestamp: Date.now(),
-    });
-
+    await set(rejectRef, { type: "reject", timestamp: Date.now() });
     setIncomingCall(null);
     setCallState("idle");
   };
 
-  // Ավարտել զանգը
   const endCall = async () => {
-    // Կանգնեցնել timer
-    if (callTimerRef.current) {
-      clearInterval(callTimerRef.current);
-    }
-
-    // Փակել peer connection
+    if (callTimerRef.current) clearInterval(callTimerRef.current);
     if (peerConnectionRef.current) {
       peerConnectionRef.current.close();
       peerConnectionRef.current = null;
     }
-
-    // Կանգնեցնել local stream
     if (localStreamRef.current) {
       localStreamRef.current.getTracks().forEach((track) => track.stop());
       localStreamRef.current = null;
     }
-
-    // Մաքրել Firebase
     if (user) {
       const callRef = ref(rtdb, `calls/${user.uid}`);
       await remove(callRef);
     }
-
     setIsCallActive(false);
     setCallState("idle");
     setCallDuration(0);
@@ -378,14 +487,12 @@ export default function ChatMain() {
     stopRingtone();
   };
 
-  // Timer սկսել
   const startCallTimer = () => {
     callTimerRef.current = setInterval(() => {
       setCallDuration((prev) => prev + 1);
     }, 1000);
   };
 
-  // Միկրոֆոնը անջատել/միացնել
   const toggleMute = () => {
     if (localStreamRef.current) {
       const audioTrack = localStreamRef.current.getAudioTracks()[0];
@@ -396,7 +503,6 @@ export default function ChatMain() {
     }
   };
 
-  // Տևողության ֆորմատավորում
   const formatDuration = (seconds) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
@@ -477,19 +583,16 @@ export default function ChatMain() {
         .filter((u) => u.uid !== user.uid && !deletedUserIds.includes(u.uid));
       setAllUsers(usersList);
     });
-
     const statusRef = ref(rtdb, "status");
     const unsubStatus = onValue(statusRef, (snap) => {
       setOnlineStatus(snap.val() || {});
     });
-
     const userStatusRef = ref(rtdb, `status/${user.uid}`);
     set(userStatusRef, { state: "online", lastChanged: rtdbServerTimestamp() });
     onDisconnect(userStatusRef).set({
       state: "offline",
       lastChanged: rtdbServerTimestamp(),
     });
-
     return () => {
       unsubUsers();
       unsubStatus();
@@ -527,6 +630,7 @@ export default function ChatMain() {
     setNewMessage("");
     await addDoc(collection(db, path, convId, "messages"), {
       text,
+      type: "text",
       uid: user.uid,
       senderName: user.displayName,
       createdAt: serverTimestamp(),
@@ -548,7 +652,6 @@ export default function ChatMain() {
 
   return (
     <div className="h-screen w-full flex bg-[#0d1117] md:p-4 overflow-hidden font-sans text-white">
-      {/* Մուտքային զանգի պատուհան */}
       {incomingCall && callState === "ringing" && (
         <div className="fixed inset-0 z-[120] bg-black/95 backdrop-blur-lg flex items-center justify-center">
           <div className="bg-[#161b22] border border-white/10 rounded-3xl p-8 max-w-sm w-full mx-4 shadow-2xl">
@@ -561,7 +664,6 @@ export default function ChatMain() {
                 />
                 <div className="absolute -inset-4 rounded-full border-4 border-[#7eff38] animate-ping opacity-20"></div>
               </div>
-
               <div className="text-center">
                 <h3 className="text-xl font-black uppercase text-white mb-2">
                   {incomingCall.fromName}
@@ -570,7 +672,6 @@ export default function ChatMain() {
                   Incoming Call...
                 </p>
               </div>
-
               <div className="flex gap-4 w-full mt-4">
                 <button
                   onClick={rejectCall}
@@ -604,20 +705,16 @@ export default function ChatMain() {
         </div>
       )}
 
-      {/* Ակտիվ զանգի պատուհան */}
       {isCallActive &&
         (callState === "calling" || callState === "connected") && (
           <div className="fixed inset-0 z-[120] bg-[#0d1117] flex flex-col">
             <div className="flex-1 relative">
-              {/* Հեռավոր վիդեո (ամբողջ էկրանով) */}
               <video
                 ref={remoteVideoRef}
                 autoPlay
                 playsInline
                 className="w-full h-full object-cover"
               />
-
-              {/* Տեղային վիդեո (փոքր պատուհան) */}
               <div className="absolute top-6 right-6 w-32 h-48 md:w-40 md:h-56 rounded-2xl overflow-hidden border-2 border-white/20 shadow-2xl bg-[#161b22]">
                 <video
                   ref={localVideoRef}
@@ -627,8 +724,6 @@ export default function ChatMain() {
                   className="w-full h-full object-cover scale-x-[-1]"
                 />
               </div>
-
-              {/* Կարգավիճակ */}
               <div className="absolute top-6 left-6 bg-black/60 backdrop-blur-md px-6 py-3 rounded-full">
                 <p className="text-white font-black text-sm uppercase tracking-wider">
                   {callState === "calling"
@@ -637,17 +732,11 @@ export default function ChatMain() {
                 </p>
               </div>
             </div>
-
-            {/* Կոնտրոլներ */}
             <div className="p-8 bg-gradient-to-t from-black/90 to-transparent">
               <div className="flex items-center justify-center gap-6">
                 <button
                   onClick={toggleMute}
-                  className={`w-16 h-16 rounded-full flex items-center justify-center transition-all ${
-                    isMuted
-                      ? "bg-red-500 hover:bg-red-600"
-                      : "bg-white/10 hover:bg-white/20"
-                  }`}
+                  className={`w-16 h-16 rounded-full flex items-center justify-center transition-all ${isMuted ? "bg-red-500 hover:bg-red-600" : "bg-white/10 hover:bg-white/20"}`}
                 >
                   <svg
                     className="w-7 h-7 text-white"
@@ -661,7 +750,6 @@ export default function ChatMain() {
                     )}
                   </svg>
                 </button>
-
                 <button
                   onClick={endCall}
                   className="w-20 h-20 bg-red-500 hover:bg-red-600 rounded-full flex items-center justify-center transition-all shadow-lg shadow-red-500/50"
@@ -783,7 +871,6 @@ export default function ChatMain() {
                 ></div>
               </div>
             </div>
-
             <div className="absolute top-8 left-4 right-4 flex justify-between items-center z-30">
               <div className="flex items-center gap-3">
                 <Avatar
@@ -824,7 +911,6 @@ export default function ChatMain() {
                 </button>
               </div>
             </div>
-
             <img
               src={activeStory.image}
               className="flex-1 w-full h-full object-cover md:rounded-2xl"
@@ -1025,8 +1111,6 @@ export default function ChatMain() {
                       : "Secure Connection"}
                   </span>
                 </div>
-
-                {/* Զանգի կոճակ (միայն անհատական զրույցների համար) */}
                 {!selectedUser.isGroup && (
                   <button
                     onClick={initiateCall}
@@ -1055,26 +1139,91 @@ export default function ChatMain() {
                         {msg.senderName}
                       </span>
                     )}
-                    <div
-                      className={`max-w-[80%] px-4 py-2 rounded-2xl text-sm font-medium ${msg.uid === user.uid ? "bg-[#7eff38] text-black rounded-tr-none shadow-lg shadow-[#7eff38]/10" : "bg-[#21262d] text-white border border-white/5 rounded-tl-none shadow-xl shadow-black/20"}`}
-                    >
-                      {msg.text}
-                    </div>
+                    {msg.type === "voice" ? (
+                      <VoiceMessagePlayer
+                        audioUrl={msg.audioData}
+                        isOwn={msg.uid === user.uid}
+                        canDelete={msg.uid === user.uid}
+                        onDelete={() => deleteMessage(msg.id)}
+                      />
+                    ) : (
+                      <div
+                        className={`max-w-[80%] px-4 py-2 rounded-2xl text-sm font-medium ${msg.uid === user.uid ? "bg-[#7eff38] text-black rounded-tr-none shadow-lg shadow-[#7eff38]/10" : "bg-[#21262d] text-white border border-white/5 rounded-tl-none shadow-xl shadow-black/20"}`}
+                      >
+                        {msg.text}
+                      </div>
+                    )}
                   </div>
                 ))}
                 <div ref={scrollRef} />
               </div>
 
-              <form onSubmit={sendMessage} className="p-4 md:p-6 flex gap-3">
-                <input
-                  value={newMessage}
-                  onChange={(e) => setNewMessage(e.target.value)}
-                  className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#7eff38]/40 transition-all text-white font-medium"
-                  placeholder="Message stream..."
-                />
-                <button className="bg-[#7eff38] text-black px-6 rounded-xl font-black text-xs tracking-widest uppercase transition-transform active:scale-95 shadow-lg shadow-[#7eff38]/20">
-                  Send
-                </button>
+              <form
+                onSubmit={sendMessage}
+                className="p-4 md:p-6 flex gap-3 items-center"
+              >
+                {isRecording ? (
+                  <div className="flex-1 flex items-center gap-3 bg-white/5 border border-red-500/40 rounded-xl px-4 py-3">
+                    <div className="w-2 h-2 rounded-full bg-red-500 animate-pulse shrink-0" />
+                    <span className="text-red-400 font-black text-xs uppercase tracking-widest flex-1">
+                      {formatRecDuration(recordingDuration)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={cancelRecording}
+                      className="text-white/30 hover:text-red-500 transition-colors font-black text-xs uppercase"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <input
+                    value={newMessage}
+                    onChange={(e) => setNewMessage(e.target.value)}
+                    className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#7eff38]/40 transition-all text-white font-medium"
+                    placeholder="Message stream..."
+                  />
+                )}
+
+                {isRecording ? (
+                  <button
+                    type="button"
+                    onClick={stopRecording}
+                    className="w-12 h-12 bg-[#7eff38] hover:bg-[#6ee028] text-black rounded-xl flex items-center justify-center transition-all shadow-lg shadow-[#7eff38]/20 shrink-0"
+                  >
+                    <svg
+                      className="w-5 h-5"
+                      fill="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path d="M6 6h12v12H6z" />
+                    </svg>
+                  </button>
+                ) : (
+                  <>
+                    {!newMessage.trim() && (
+                      <button
+                        type="button"
+                        onClick={startRecording}
+                        className="w-12 h-12 bg-white/5 hover:bg-[#7eff38]/20 border border-white/10 hover:border-[#7eff38]/40 text-white/50 hover:text-[#7eff38] rounded-xl flex items-center justify-center transition-all shrink-0"
+                      >
+                        <svg
+                          className="w-5 h-5"
+                          fill="currentColor"
+                          viewBox="0 0 24 24"
+                        >
+                          <path d="M12 14c1.66 0 2.99-1.34 2.99-3L15 5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm5.3-3c0 3-2.54 5.1-5.3 5.1S6.7 14 6.7 11H5c0 3.41 2.72 6.23 6 6.72V21h2v-3.28c3.28-.48 6-3.3 6-6.72h-1.7z" />
+                        </svg>
+                      </button>
+                    )}
+                    <button
+                      type="submit"
+                      className="bg-[#7eff38] text-black px-6 h-12 rounded-xl font-black text-xs tracking-widest uppercase transition-transform active:scale-95 shadow-lg shadow-[#7eff38]/20 shrink-0"
+                    >
+                      Send
+                    </button>
+                  </>
+                )}
               </form>
             </>
           ) : (
