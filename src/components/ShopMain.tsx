@@ -1,11 +1,28 @@
-import React, { useState } from "react";
+import React, { FC, useState, useEffect } from "react";
 import { useGetDB } from "../hooks/useGetDB";
 import useStore from "../hooks/useStore";
 import { useNavigate } from "react-router-dom";
 
-export default function ShopMain() {
-  const { data: categories } = useGetDB("categories");
-  const { data: products } = useGetDB("products");
+interface Category {
+  id: string;
+  text: string;
+}
+
+interface Product {
+  id: string;
+  img: string;
+  title: string;
+  description: string;
+  price: number;
+}
+
+interface CartItem extends Product {
+  quantity: number;
+}
+
+const ShopMain: FC = () => {
+  const { data: categories } = useGetDB<Category>("categories");
+  const { data: products } = useGetDB<Product>("products");
 
   const {
     favorites,
@@ -14,29 +31,28 @@ export default function ShopMain() {
     addToCart,
     updateQuantity,
     removeFromCart,
-    wishlist,
-    toggleWishlist,
   } = useStore();
-  
-  const [notification, setNotification] = useState("");
+
+  const [notification, setNotification] = useState<string>("");
   const navigate = useNavigate();
 
-  const handleAddToCart = (item) => {
-    addToCart(item);
-    const isInWishlist = wishlist?.some((w) => w.id === item.id);
-    if (!isInWishlist) {
-      toggleWishlist(item);
+  useEffect(() => {
+    if (notification) {
+      const timer = setTimeout(() => setNotification(""), 3000);
+      return () => clearTimeout(timer);
     }
-    
+  }, [notification]);
+
+  const handleAddToCart = (item: Product) => {
+    addToCart(item);
     setNotification("The product was added to the cart");
-    setTimeout(() => setNotification(""), 3000);
   };
 
-  const handleDecrement = (item, currentQuantity) => {
+  const handleDecrement = (productId: string, currentQuantity: number) => {
     if (currentQuantity <= 1) {
-      removeFromCart(item.id);
+      removeFromCart(productId);
     } else {
-      updateQuantity(item.id, "decrement");
+      updateQuantity(productId, "decrement");
     }
   };
 
@@ -44,7 +60,7 @@ export default function ShopMain() {
     <main className="bg-[#f5f5f5] w-full min-h-screen relative pb-20">
       <div className="flex flex-wrap gap-4 p-6 justify-center">
         <h1 className="text-l font-semibold mt-[10px]">Category:</h1>
-        {categories?.map((category, index) => (
+        {categories?.map((category: Category, index: number) => (
           <div
             key={category.id || index}
             className="bg-white rounded-lg shadow-md p-2 px-4 cursor-pointer hover:shadow-lg transition-shadow"
@@ -56,17 +72,19 @@ export default function ShopMain() {
 
       <div className="bg-white py-10 px-6">
         <div className="max-w-[1400px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {products?.map((item) => {
-            const isLiked = favorites?.some((fav) => fav.id === item.id);
-            const cartItem = cart?.find((c) => c.id === item.id);
+          {products?.map((item: Product) => {
+            const isLiked = (favorites || []).some((fav) => fav.id === item.id);
+            const cartItem = (cart as CartItem[] || []).find((c) => c.id === item.id);
 
             return (
               <div
                 key={item.id}
-                onClick={() => navigate(`/product/${item.id}`)}
                 className="bg-white rounded-[20px] shadow-sm border border-gray-100 overflow-hidden flex flex-col group hover:shadow-md transition-shadow cursor-pointer"
               >
-                <div className="relative aspect-[4/3]">
+                <div 
+                  className="relative aspect-[4/3]"
+                  onClick={() => navigate(`/product/${item.id}`)}
+                >
                   <img
                     src={item.img}
                     alt={item.title}
@@ -89,7 +107,10 @@ export default function ShopMain() {
                   </button>
                 </div>
 
-                <div className="p-5 flex flex-col flex-grow">
+                <div 
+                  className="p-5 flex flex-col flex-grow"
+                  onClick={() => navigate(`/product/${item.id}`)}
+                >
                   <h3 className="font-bold text-[16px] text-[#1a1a1a] mb-2">
                     {item.title}
                   </h3>
@@ -107,7 +128,10 @@ export default function ShopMain() {
                         onClick={(e) => e.stopPropagation()}
                       >
                         <button
-                          onClick={() => handleDecrement(item, cartItem.quantity)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDecrement(item.id, cartItem.quantity);
+                          }}
                           className="w-8 h-8 flex items-center justify-center text-gray-500 hover:bg-gray-100 rounded-lg"
                         >
                           <i className="fa-solid fa-minus text-xs"></i>
@@ -116,7 +140,10 @@ export default function ShopMain() {
                           {cartItem.quantity}
                         </span>
                         <button
-                          onClick={() => updateQuantity(item.id, "increment")}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            updateQuantity(item.id, "increment");
+                          }}
                           className="w-8 h-8 flex items-center justify-center text-gray-500 hover:bg-gray-50 rounded-lg"
                         >
                           <i className="fa-solid fa-plus text-xs"></i>
@@ -140,7 +167,7 @@ export default function ShopMain() {
           })}
         </div>
       </div>
-      
+
       {notification && (
         <div className="fixed bottom-10 left-10 bg-white p-4 rounded-lg shadow-xl border border-gray-100 z-50">
           <p className="text-gray-800 text-sm font-medium">{notification}</p>
@@ -148,4 +175,6 @@ export default function ShopMain() {
       )}
     </main>
   );
-}
+};
+
+export default ShopMain;

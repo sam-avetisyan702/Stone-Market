@@ -1,9 +1,12 @@
+import React, { FC } from "react";
 import ShopMain from "../components/ShopMain";
 
-export default function () {
+const Shop: FC = () => {
   return (
     <>
       <ShopMain />
     </>
   );
-}
+};
+
+export default Shop;

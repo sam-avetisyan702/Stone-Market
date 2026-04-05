@@ -1,7 +1,34 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-const useStore = create(
+interface Product {
+  id: string;
+  img: string;
+  title: string;
+  description: string;
+  price: number;
+}
+
+interface CartItem extends Product {
+  quantity: number;
+}
+
+interface StoreState {
+  favorites: Product[];
+  wishlist: Product[];
+  cart: CartItem[];
+  toggleFavorite: (product: Product) => void;
+  toggleWishlist: (product: Product) => void;
+  addToCart: (product: Product) => void;
+  updateQuantity: (
+    productId: string,
+    action: "increment" | "decrement",
+  ) => void;
+  removeFromCart: (productId: string) => void;
+  clearCart: () => void;
+}
+
+const useStore = create<StoreState>()(
   persist(
     (set) => ({
       favorites: [],
@@ -11,7 +38,7 @@ const useStore = create(
       toggleFavorite: (product) =>
         set((state) => {
           const isFavorite = state.favorites.some(
-            (item) => item.id === product.id
+            (item) => item.id === product.id,
           );
           return {
             favorites: isFavorite
@@ -23,7 +50,7 @@ const useStore = create(
       toggleWishlist: (product) =>
         set((state) => {
           const isInWishlist = state.wishlist.some(
-            (item) => item.id === product.id
+            (item) => item.id === product.id,
           );
           return {
             wishlist: isInWishlist
@@ -34,15 +61,13 @@ const useStore = create(
 
       addToCart: (product) =>
         set((state) => {
-          const cartItem = state.cart.find(
-            (item) => item.id === product.id
-          );
+          const cartItem = state.cart.find((item) => item.id === product.id);
           if (cartItem) {
             return {
               cart: state.cart.map((item) =>
                 item.id === product.id
                   ? { ...item, quantity: item.quantity + 1 }
-                  : item
+                  : item,
               ),
             };
           }
@@ -50,53 +75,28 @@ const useStore = create(
         }),
 
       updateQuantity: (productId, action) =>
-        set((state) => {
-          const itemToUpdate = state.cart.find(
-            (item) => item.id === productId
-          );
-          
-          if (
-            itemToUpdate &&
-            action === "decrement" &&
-            itemToUpdate.quantity === 1
-          ) {
-            return {
-              cart: state.cart.filter((item) => item.id !== productId),
-              wishlist: state.wishlist.filter((item) => item.id !== productId),
-            };
-          }
-
-          return {
-            cart: state.cart.map((item) => {
-              if (item.id === productId) {
-                const newQuantity =
-                  action === "increment"
-                    ? item.quantity + 1
-                    : item.quantity - 1;
-                return { ...item, quantity: Math.max(1, newQuantity) };
-              }
-              return item;
-            }),
-          };
-        }),
+        set((state) => ({
+          cart: state.cart.map((item) => {
+            if (item.id === productId) {
+              const newQuantity =
+                action === "increment" ? item.quantity + 1 : item.quantity - 1;
+              return { ...item, quantity: Math.max(1, newQuantity) };
+            }
+            return item;
+          }),
+        })),
 
       removeFromCart: (productId) =>
         set((state) => ({
           cart: state.cart.filter((item) => item.id !== productId),
-          wishlist: state.wishlist.filter((item) => item.id !== productId),
         })),
 
       clearCart: () => set({ cart: [], wishlist: [] }),
     }),
     {
       name: "stone-market-storage",
-      partialize: (state) => ({
-        favorites: state.favorites,
-        wishlist: state.wishlist,
-        cart: state.cart,
-      }),
-    }
-  )
+    },
+  ),
 );
 
 export default useStore;
