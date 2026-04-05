@@ -10,7 +10,6 @@ const useStore = create(
 
       toggleFavorite: (product) =>
         set((state) => {
-          // Ստուգում ենք միայն ըստ ID-ի, որպեսզի սաղ չնշվեն
           const isFavorite = state.favorites.some(
             (item) => item.id === product.id
           );
