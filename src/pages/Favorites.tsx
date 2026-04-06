@@ -1,9 +1,12 @@
+import { FC } from "react";
 import FavoritesMain from "../components/FavoritesMain";
 
-export default function Favorites() {
+const Favorites: FC = () => {
   return (
     <>
       <FavoritesMain />
     </>
   );
-}
+};
+
+export default Favorites;
