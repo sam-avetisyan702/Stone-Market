@@ -1,8 +1,12 @@
+import { FC } from "react";
 import PrdDetailsMain from "../components/PrdDetailsMain";
-export default function PrdDetails() {
+
+const PrdDetails: FC = () => {
   return (
     <>
       <PrdDetailsMain />
     </>
   );
-}
+};
+
+export default PrdDetails;
