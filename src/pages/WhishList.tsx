@@ -1,9 +1,12 @@
+import { FC } from "react";
 import WhishListMain from "../components/WhishListMain";
 
-export default function WhishList() {
+const WhishList: FC = () => {
   return (
     <>
       <WhishListMain />
     </>
   );
-}
+};
+
+export default WhishList;

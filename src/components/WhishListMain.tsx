@@ -1,26 +1,42 @@
-import React, { useState } from "react";
+import { FC, useState } from "react";
 import useStore from "../hooks/useStore";
 
-export default function WhishListMain() {
+interface WishlistItem {
+  id: string;
+  img: string;
+  title: string;
+  description: string;
+  price: number;
+  quantity?: number;
+}
+
+const WhishListMain: FC = () => {
   const wishlist = useStore((state) => state.wishlist);
   const toggleWishlist = useStore((state) => state.toggleWishlist);
   const cart = useStore((state) => state.cart);
   const addToCart = useStore((state) => state.addToCart);
   const updateQuantity = useStore((state) => state.updateQuantity);
   const removeFromCart = useStore((state) => state.removeFromCart);
-  const [notification, setNotification] = useState("");
+  
+  const [notification, setNotification] = useState<string>("");
 
-  const handleAddToCart = (item) => {
-    addToCart(item);
+  const handleAddToCart = (item: WishlistItem) => {
+    addToCart({
+      id: item.id,
+      title: item.title,
+      img: item.img,
+      description: item.description,
+      price: Number(item.price),
+    });
     setNotification("The product was added to the cart");
     setTimeout(() => setNotification(""), 3000);
   };
 
-  const handleDecrement = (item, currentQuantity) => {
+  const handleDecrement = (item: WishlistItem, currentQuantity: number) => {
     if (currentQuantity === 1) {
-      removeFromCart(item.text);
+      removeFromCart(item.id);
     } else {
-      updateQuantity(item.text, "decrement");
+      updateQuantity(item.id, "decrement");
     }
   };
 
@@ -39,18 +55,18 @@ export default function WhishListMain() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
-            {wishlist.map((item) => {
-              const cartItem = cart.find((c) => c.text === item.text);
+            {wishlist.map((item: WishlistItem) => {
+              const cartItem = cart.find((c: any) => c.id === item.id);
 
               return (
                 <div
-                  key={item.text}
+                  key={item.id}
                   className="bg-[white] rounded-3xl overflow-hidden shadow-2xl flex flex-col relative group border border-gray-700/50"
                 >
                   <div className="relative aspect-[4/3] overflow-hidden">
                     <img
                       src={item.img}
-                      alt={item.text}
+                      alt={item.title}
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                     />
                     <button
@@ -63,14 +79,14 @@ export default function WhishListMain() {
 
                   <div className="p-6 flex flex-col flex-grow">
                     <h3 className="font-oswald text-lg mb-2">
-                      {item.text}
+                      {item.title}
                     </h3>
-                    <p className="text-xs mb-6 line-clamp-2">
+                    <p className="text-xs mb-6 line-clamp-2 text-gray-500">
                       {item.description}
                     </p>
 
                     <div className="mt-auto flex justify-between items-center">
-                      <span className="font-bold font-oswald">
+                      <span className="font-bold font-oswald text-gray-800">
                         {item.price}
                       </span>
 
@@ -80,7 +96,7 @@ export default function WhishListMain() {
                             onClick={() =>
                               handleDecrement(item, cartItem.quantity)
                             }
-                            className="w-8 h-8 flex items-center justify-center"
+                            className="w-8 h-8 flex items-center justify-center text-gray-500"
                           >
                             <i className="fa-solid fa-minus text-xs"></i>
                           </button>
@@ -89,9 +105,9 @@ export default function WhishListMain() {
                           </span>
                           <button
                             onClick={() =>
-                              updateQuantity(item.text, "increment")
+                              updateQuantity(item.id, "increment")
                             }
-                            className="w-8 h-8 flex items-center justify-center"
+                            className="w-8 h-8 flex items-center justify-center text-gray-500"
                           >
                             <i className="fa-solid fa-plus text-xs"></i>
                           </button>
@@ -112,6 +128,7 @@ export default function WhishListMain() {
           </div>
         )}
       </div>
+      
       {notification && (
         <div className="fixed bottom-10 left-10 bg-white p-4 rounded-lg shadow-xl z-50 animate-bounce border border-gray-100">
           <p className="text-gray-800 text-sm font-medium">{notification}</p>
@@ -119,4 +136,6 @@ export default function WhishListMain() {
       )}
     </main>
   );
-}
+};
+
+export default WhishListMain;
