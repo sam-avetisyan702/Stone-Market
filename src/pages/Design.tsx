@@ -1,9 +1,12 @@
+import { FC } from "react";
 import DesignMain from "../components/DesignMain";
 
-export default function Design() {
+const Design: FC = () => {
   return (
     <>
       <DesignMain />
     </>
   );
-}
+};
+
+export default Design;

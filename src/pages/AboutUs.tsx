@@ -1,9 +1,12 @@
+import { FC } from "react";
 import AboutUsMain from "../components/AboutUsMain";
 
-export default function AboutUs() {
+const AboutUs: FC = () => {
   return (
     <div className="about-us-page">
       <AboutUsMain />
     </div>
   );
-}
+};
+
+export default AboutUs;
