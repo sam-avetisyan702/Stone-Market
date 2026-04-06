@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
 import { auth, db, rtdb } from "../firebaseConfig";
-import { signOut, onAuthStateChanged } from "firebase/auth";
+import { signOut, onAuthStateChanged, User } from "firebase/auth";
 import {
   collection,
   query,
@@ -23,9 +23,73 @@ import {
   serverTimestamp as rtdbServerTimestamp,
 } from "firebase/database";
 
-const getConversationId = (uid1, uid2) => [uid1, uid2].sort().join("_");
+interface AppUser {
+  uid: string;
+  displayName: string;
+  photoURL?: string;
+}
 
-const Avatar = ({
+interface Group {
+  id: string;
+  name: string;
+  members: string[];
+  createdBy: string;
+  isGroup: true;
+}
+
+interface SelectedUser extends AppUser {
+  isGroup?: false;
+}
+
+type ChatTarget = SelectedUser | Group;
+
+interface Story {
+  id: string;
+  userId: string;
+  user: string;
+  avatar?: string;
+  image: string;
+  timestamp: number;
+}
+
+interface Message {
+  id: string;
+  type: "text" | "voice";
+  text?: string;
+  audioData?: string;
+  uid: string;
+  senderName: string;
+  createdAt: unknown;
+}
+
+interface OnlineStatus {
+  [uid: string]: {
+    state: "online" | "offline";
+    lastChanged: number;
+  };
+}
+
+interface IncomingCall {
+  from: string;
+  fromName: string;
+  fromPhoto?: string;
+  type: string;
+  offer: RTCSessionDescriptionInit;
+}
+
+const getConversationId = (uid1: string, uid2: string): string =>
+  [uid1, uid2].sort().join("_");
+
+interface AvatarProps {
+  src?: string;
+  name?: string;
+  size?: string;
+  status?: "online" | null;
+  onClick?: () => void;
+  hasStory?: boolean;
+}
+
+const Avatar: React.FC<AvatarProps> = ({
   src,
   name,
   size = "w-10 h-10",
@@ -53,13 +117,25 @@ const Avatar = ({
   </div>
 );
 
-const VoiceMessagePlayer = ({ audioUrl, isOwn, onDelete, canDelete }) => {
-  const audioRef = useRef(null);
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [duration, setDuration] = useState(0);
+interface VoiceMessagePlayerProps {
+  audioUrl: string;
+  isOwn: boolean;
+  onDelete: () => void;
+  canDelete: boolean;
+}
 
-  const togglePlay = () => {
+const VoiceMessagePlayer: React.FC<VoiceMessagePlayerProps> = ({
+  audioUrl,
+  isOwn,
+  onDelete,
+  canDelete,
+}) => {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [progress, setProgress] = useState<number>(0);
+  const [duration, setDuration] = useState<number>(0);
+
+  const togglePlay = (): void => {
     if (!audioRef.current) return;
     if (isPlaying) {
       audioRef.current.pause();
@@ -69,23 +145,23 @@ const VoiceMessagePlayer = ({ audioUrl, isOwn, onDelete, canDelete }) => {
     setIsPlaying(!isPlaying);
   };
 
-  const handleTimeUpdate = () => {
+  const handleTimeUpdate = (): void => {
     if (!audioRef.current) return;
     const pct =
       (audioRef.current.currentTime / audioRef.current.duration) * 100;
     setProgress(isNaN(pct) ? 0 : pct);
   };
 
-  const handleLoadedMetadata = () => {
+  const handleLoadedMetadata = (): void => {
     if (audioRef.current) setDuration(audioRef.current.duration);
   };
 
-  const handleEnded = () => {
+  const handleEnded = (): void => {
     setIsPlaying(false);
     setProgress(0);
   };
 
-  const formatTime = (s) => {
+  const formatTime = (s: number): string => {
     if (!s || isNaN(s)) return "0:00";
     const m = Math.floor(s / 60);
     const sec = Math.floor(s % 60);
@@ -158,59 +234,61 @@ const VoiceMessagePlayer = ({ audioUrl, isOwn, onDelete, canDelete }) => {
   );
 };
 
-export default function ChatMain() {
-  const [user, setUser] = useState(null);
-  const [allUsers, setAllUsers] = useState([]);
-  const [onlineStatus, setOnlineStatus] = useState({});
-  const [selectedUser, setSelectedUser] = useState(null);
-  const [messages, setMessages] = useState([]);
-  const [newMessage, setNewMessage] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [isSidebarOpen, setIsSidebarOpen] = useState(true);
-  const [stories, setStories] = useState([]);
-  const [activeStory, setActiveStory] = useState(null);
-  const [groups, setGroups] = useState([]);
-  const [showUserSelector, setShowUserSelector] = useState(false);
-  const [showGroupNameInput, setShowGroupNameInput] = useState(false);
-  const [selectedForGroup, setSelectedForGroup] = useState([]);
-  const [newGroupName, setNewGroupName] = useState("");
-  const [deletedUserIds, setDeletedUserIds] = useState(() => {
+export default function ChatMain(): React.ReactElement {
+  const [user, setUser] = useState<User | null>(null);
+  const [allUsers, setAllUsers] = useState<AppUser[]>([]);
+  const [onlineStatus, setOnlineStatus] = useState<OnlineStatus>({});
+  const [selectedUser, setSelectedUser] = useState<ChatTarget | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [newMessage, setNewMessage] = useState<string>("");
+  const [loading, setLoading] = useState<boolean>(true);
+  const [searchQuery, setSearchQuery] = useState<string>("");
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [stories, setStories] = useState<Story[]>([]);
+  const [activeStory, setActiveStory] = useState<Story | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [showUserSelector, setShowUserSelector] = useState<boolean>(false);
+  const [showGroupNameInput, setShowGroupNameInput] = useState<boolean>(false);
+  const [selectedForGroup, setSelectedForGroup] = useState<string[]>([]);
+  const [newGroupName, setNewGroupName] = useState<string>("");
+  const [deletedUserIds, setDeletedUserIds] = useState<string[]>(() => {
     return JSON.parse(localStorage.getItem("deleted_users") || "[]");
   });
-  const [isCallActive, setIsCallActive] = useState(false);
-  const [incomingCall, setIncomingCall] = useState(null);
-  const [callState, setCallState] = useState("idle");
-  const [isMuted, setIsMuted] = useState(false);
-  const [callDuration, setCallDuration] = useState(0);
-  const [isRecording, setIsRecording] = useState(false);
-  const [recordingDuration, setRecordingDuration] = useState(0);
+  const [isCallActive, setIsCallActive] = useState<boolean>(false);
+  const [incomingCall, setIncomingCall] = useState<IncomingCall | null>(null);
+  const [callState, setCallState] = useState<
+    "idle" | "calling" | "connected" | "ringing"
+  >("idle");
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [callDuration, setCallDuration] = useState<number>(0);
+  const [isRecording, setIsRecording] = useState<boolean>(false);
+  const [recordingDuration, setRecordingDuration] = useState<number>(0);
 
-  const scrollRef = useRef(null);
-  const localVideoRef = useRef(null);
-  const remoteVideoRef = useRef(null);
-  const peerConnectionRef = useRef(null);
-  const localStreamRef = useRef(null);
-  const callTimerRef = useRef(null);
-  const mediaRecorderRef = useRef(null);
-  const audioChunksRef = useRef([]);
-  const recordingTimerRef = useRef(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const localVideoRef = useRef<HTMLVideoElement>(null);
+  const remoteVideoRef = useRef<HTMLVideoElement>(null);
+  const peerConnectionRef = useRef<RTCPeerConnection | null>(null);
+  const localStreamRef = useRef<MediaStream | null>(null);
+  const callTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const rtcConfig = {
+  const rtcConfig: RTCConfiguration = {
     iceServers: [
       { urls: "stun:stun.l.google.com:19302" },
       { urls: "stun:stun1.l.google.com:19302" },
     ],
   };
 
-  const startRecording = async () => {
+  const startRecording = async (): Promise<void> => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mediaRecorder = new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
       audioChunksRef.current = [];
 
-      mediaRecorder.ondataavailable = (e) => {
+      mediaRecorder.ondataavailable = (e: BlobEvent): void => {
         if (e.data.size > 0) audioChunksRef.current.push(e.data);
       };
 
@@ -225,60 +303,71 @@ export default function ChatMain() {
     }
   };
 
-  const stopRecording = () => {
+  const stopRecording = (): void => {
     if (!mediaRecorderRef.current) return;
 
-    mediaRecorderRef.current.onstop = async () => {
+    mediaRecorderRef.current.onstop = async (): Promise<void> => {
       const blob = new Blob(audioChunksRef.current, { type: "audio/webm" });
       const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64Audio = reader.result;
+      reader.onloadend = async (): Promise<void> => {
+        const base64Audio = reader.result as string;
         if (!selectedUser) return;
-        const convId = selectedUser.isGroup
-          ? selectedUser.id
-          : getConversationId(user.uid, selectedUser.uid);
-        const path = selectedUser.isGroup ? "groups" : "conversations";
+        const convId =
+          "isGroup" in selectedUser && selectedUser.isGroup
+            ? selectedUser.id
+            : getConversationId(
+                user!.uid,
+                (selectedUser as SelectedUser).uid,
+              );
+        const path =
+          "isGroup" in selectedUser && selectedUser.isGroup
+            ? "groups"
+            : "conversations";
         await addDoc(collection(db, path, convId, "messages"), {
           type: "voice",
           audioData: base64Audio,
-          uid: user.uid,
-          senderName: user.displayName,
+          uid: user!.uid,
+          senderName: user!.displayName,
           createdAt: serverTimestamp(),
         });
       };
       reader.readAsDataURL(blob);
 
-      mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
+      mediaRecorderRef.current!.stream.getTracks().forEach((t) => t.stop());
     };
 
     mediaRecorderRef.current.stop();
-    clearInterval(recordingTimerRef.current);
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     setIsRecording(false);
     setRecordingDuration(0);
   };
 
-  const cancelRecording = () => {
+  const cancelRecording = (): void => {
     if (!mediaRecorderRef.current) return;
     mediaRecorderRef.current.ondataavailable = null;
     mediaRecorderRef.current.onstop = null;
     mediaRecorderRef.current.stop();
     mediaRecorderRef.current.stream.getTracks().forEach((t) => t.stop());
     audioChunksRef.current = [];
-    clearInterval(recordingTimerRef.current);
+    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
     setIsRecording(false);
     setRecordingDuration(0);
   };
 
-  const deleteMessage = async (msgId) => {
+  const deleteMessage = async (msgId: string): Promise<void> => {
     if (!selectedUser) return;
-    const convId = selectedUser.isGroup
-      ? selectedUser.id
-      : getConversationId(user.uid, selectedUser.uid);
-    const path = selectedUser.isGroup ? "groups" : "conversations";
+    const convId =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? selectedUser.id
+        : getConversationId(user!.uid, (selectedUser as SelectedUser).uid);
+    const path =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? "groups"
+        : "conversations";
     await deleteDoc(doc(db, path, convId, "messages", msgId));
   };
 
-  const formatRecDuration = (s) => {
+  const formatRecDuration = (s: number): string => {
     const m = Math.floor(s / 60);
     const sec = s % 60;
     return `${m}:${sec.toString().padStart(2, "0")}`;
@@ -290,8 +379,8 @@ export default function ChatMain() {
       const data = snapshot.val();
       if (data) {
         const now = Date.now();
-        const storiesList = Object.entries(data)
-          .map(([id, val]) => ({ id, ...val }))
+        const storiesList: Story[] = Object.entries(data)
+          .map(([id, val]) => ({ id, ...(val as Omit<Story, "id">) }))
           .filter((s) => now - s.timestamp < 86400000)
           .sort((a, b) => b.timestamp - a.timestamp);
         setStories(storiesList);
@@ -305,8 +394,8 @@ export default function ChatMain() {
     if (!user) return;
     const q = query(collection(db, "groups"), orderBy("createdAt", "desc"));
     return onSnapshot(q, (snap) => {
-      const groupList = snap.docs
-        .map((d) => ({ id: d.id, ...d.data() }))
+      const groupList: Group[] = snap.docs
+        .map((d) => ({ id: d.id, ...d.data() } as Group))
         .filter((g) => g.members.includes(user.uid));
       setGroups(groupList);
     });
@@ -316,7 +405,7 @@ export default function ChatMain() {
     if (!user) return;
     const callsRef = ref(rtdb, `calls/${user.uid}`);
     return onValue(callsRef, (snapshot) => {
-      const callData = snapshot.val();
+      const callData = snapshot.val() as IncomingCall | null;
       if (callData && callData.type === "offer" && !isCallActive) {
         setIncomingCall(callData);
         setCallState("ringing");
@@ -325,16 +414,17 @@ export default function ChatMain() {
     });
   }, [user, isCallActive]);
 
-  const playRingtone = () => {
+  const playRingtone = (): void => {
     const audio = new Audio("/ringtone.mp3");
     audio.loop = true;
     audio.play().catch(() => {});
   };
 
-  const stopRingtone = () => {};
+  const stopRingtone = (): void => {};
 
-  const initiateCall = async () => {
-    if (!selectedUser || selectedUser.isGroup) return;
+  const initiateCall = async (): Promise<void> => {
+    if (!selectedUser || ("isGroup" in selectedUser && selectedUser.isGroup))
+      return;
     try {
       setCallState("calling");
       setIsCallActive(true);
@@ -349,31 +439,36 @@ export default function ChatMain() {
       stream
         .getTracks()
         .forEach((track) => peerConnection.addTrack(track, stream));
-      peerConnection.ontrack = (event) => {
+      peerConnection.ontrack = (event: RTCTrackEvent): void => {
         if (remoteVideoRef.current)
           remoteVideoRef.current.srcObject = event.streams[0];
       };
-      peerConnection.onicecandidate = (event) => {
+      peerConnection.onicecandidate = (
+        event: RTCPeerConnectionIceEvent,
+      ): void => {
         if (event.candidate) {
           const candidateRef = ref(
             rtdb,
-            `calls/${selectedUser.uid}/candidates/${user.uid}`,
+            `calls/${(selectedUser as SelectedUser).uid}/candidates/${user!.uid}`,
           );
           push(candidateRef, event.candidate.toJSON());
         }
       };
       const offer = await peerConnection.createOffer();
       await peerConnection.setLocalDescription(offer);
-      const callRef = ref(rtdb, `calls/${selectedUser.uid}`);
+      const callRef = ref(
+        rtdb,
+        `calls/${(selectedUser as SelectedUser).uid}`,
+      );
       await set(callRef, {
         type: "offer",
         offer: { type: offer.type, sdp: offer.sdp },
-        from: user.uid,
-        fromName: user.displayName,
-        fromPhoto: user.photoURL,
+        from: user!.uid,
+        fromName: user!.displayName,
+        fromPhoto: user!.photoURL,
         timestamp: Date.now(),
       });
-      const answerRef = ref(rtdb, `calls/${user.uid}`);
+      const answerRef = ref(rtdb, `calls/${user!.uid}`);
       onValue(answerRef, async (snapshot) => {
         const data = snapshot.val();
         if (data && data.type === "answer" && peerConnection) {
@@ -387,7 +482,7 @@ export default function ChatMain() {
       });
       const remoteCandidatesRef = ref(
         rtdb,
-        `calls/${user.uid}/candidates/${selectedUser.uid}`,
+        `calls/${user!.uid}/candidates/${(selectedUser as SelectedUser).uid}`,
       );
       onValue(remoteCandidatesRef, (snapshot) => {
         snapshot.forEach((childSnapshot) => {
@@ -395,12 +490,12 @@ export default function ChatMain() {
           peerConnection.addIceCandidate(candidate);
         });
       });
-    } catch (error) {
+    } catch {
       endCall();
     }
   };
 
-  const acceptCall = async () => {
+  const acceptCall = async (): Promise<void> => {
     if (!incomingCall) return;
     try {
       stopRingtone();
@@ -417,15 +512,17 @@ export default function ChatMain() {
       stream
         .getTracks()
         .forEach((track) => peerConnection.addTrack(track, stream));
-      peerConnection.ontrack = (event) => {
+      peerConnection.ontrack = (event: RTCTrackEvent): void => {
         if (remoteVideoRef.current)
           remoteVideoRef.current.srcObject = event.streams[0];
       };
-      peerConnection.onicecandidate = (event) => {
+      peerConnection.onicecandidate = (
+        event: RTCPeerConnectionIceEvent,
+      ): void => {
         if (event.candidate) {
           const candidateRef = ref(
             rtdb,
-            `calls/${incomingCall.from}/candidates/${user.uid}`,
+            `calls/${incomingCall.from}/candidates/${user!.uid}`,
           );
           push(candidateRef, event.candidate.toJSON());
         }
@@ -442,7 +539,7 @@ export default function ChatMain() {
       });
       const remoteCandidatesRef = ref(
         rtdb,
-        `calls/${user.uid}/candidates/${incomingCall.from}`,
+        `calls/${user!.uid}/candidates/${incomingCall.from}`,
       );
       onValue(remoteCandidatesRef, (snapshot) => {
         snapshot.forEach((childSnapshot) => {
@@ -452,12 +549,12 @@ export default function ChatMain() {
       });
       setIncomingCall(null);
       startCallTimer();
-    } catch (error) {
+    } catch {
       endCall();
     }
   };
 
-  const rejectCall = async () => {
+  const rejectCall = async (): Promise<void> => {
     if (!incomingCall) return;
     stopRingtone();
     const rejectRef = ref(rtdb, `calls/${incomingCall.from}`);
@@ -466,7 +563,7 @@ export default function ChatMain() {
     setCallState("idle");
   };
 
-  const endCall = async () => {
+  const endCall = async (): Promise<void> => {
     if (callTimerRef.current) clearInterval(callTimerRef.current);
     if (peerConnectionRef.current) {
       peerConnectionRef.current.close();
@@ -487,13 +584,13 @@ export default function ChatMain() {
     stopRingtone();
   };
 
-  const startCallTimer = () => {
+  const startCallTimer = (): void => {
     callTimerRef.current = setInterval(() => {
       setCallDuration((prev) => prev + 1);
     }, 1000);
   };
 
-  const toggleMute = () => {
+  const toggleMute = (): void => {
     if (localStreamRef.current) {
       const audioTrack = localStreamRef.current.getAudioTracks()[0];
       if (audioTrack) {
@@ -503,17 +600,17 @@ export default function ChatMain() {
     }
   };
 
-  const formatDuration = (seconds) => {
+  const formatDuration = (seconds: number): string => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
   };
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files[0];
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>): void => {
+    const file = e.target.files?.[0];
     if (!file || !user) return;
     const reader = new FileReader();
-    reader.onloadend = () => {
+    reader.onloadend = (): void => {
       const storiesRef = ref(rtdb, "stories");
       const newStoryRef = push(storiesRef);
       set(newStoryRef, {
@@ -527,26 +624,31 @@ export default function ChatMain() {
     reader.readAsDataURL(file);
   };
 
-  const deleteStory = (e, storyId) => {
+  const deleteStory = (e: React.MouseEvent, storyId: string): void => {
     e.stopPropagation();
     const storyRef = ref(rtdb, `stories/${storyId}`);
     remove(storyRef);
     if (activeStory?.id === storyId) setActiveStory(null);
   };
 
-  const hideUser = (uid) => {
+  const hideUser = (uid: string): void => {
     const updated = [...deletedUserIds, uid];
     setDeletedUserIds(updated);
     localStorage.setItem("deleted_users", JSON.stringify(updated));
-    if (selectedUser?.uid === uid) setSelectedUser(null);
+    if (
+      selectedUser &&
+      "uid" in selectedUser &&
+      selectedUser.uid === uid
+    )
+      setSelectedUser(null);
   };
 
-  const createGroup = async () => {
+  const createGroup = async (): Promise<void> => {
     if (!newGroupName.trim() || selectedForGroup.length === 0) return;
     const groupData = {
       name: newGroupName,
-      members: [...selectedForGroup, user.uid],
-      createdBy: user.uid,
+      members: [...selectedForGroup, user!.uid],
+      createdBy: user!.uid,
       createdAt: serverTimestamp(),
       isGroup: true,
     };
@@ -578,17 +680,22 @@ export default function ChatMain() {
   useEffect(() => {
     if (!user) return;
     const unsubUsers = onSnapshot(collection(db, "users"), (snapshot) => {
-      const usersList = snapshot.docs
-        .map((d) => d.data())
-        .filter((u) => u.uid !== user.uid && !deletedUserIds.includes(u.uid));
+      const usersList: AppUser[] = snapshot.docs
+        .map((d) => d.data() as AppUser)
+        .filter(
+          (u) => u.uid !== user.uid && !deletedUserIds.includes(u.uid),
+        );
       setAllUsers(usersList);
     });
     const statusRef = ref(rtdb, "status");
     const unsubStatus = onValue(statusRef, (snap) => {
-      setOnlineStatus(snap.val() || {});
+      setOnlineStatus((snap.val() as OnlineStatus) || {});
     });
     const userStatusRef = ref(rtdb, `status/${user.uid}`);
-    set(userStatusRef, { state: "online", lastChanged: rtdbServerTimestamp() });
+    set(userStatusRef, {
+      state: "online",
+      lastChanged: rtdbServerTimestamp(),
+    });
     onDisconnect(userStatusRef).set({
       state: "offline",
       lastChanged: rtdbServerTimestamp(),
@@ -601,17 +708,23 @@ export default function ChatMain() {
 
   useEffect(() => {
     if (!user || !selectedUser) return;
-    const convId = selectedUser.isGroup
-      ? selectedUser.id
-      : getConversationId(user.uid, selectedUser.uid);
-    const path = selectedUser.isGroup ? "groups" : "conversations";
+    const convId =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? selectedUser.id
+        : getConversationId(user.uid, (selectedUser as SelectedUser).uid);
+    const path =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? "groups"
+        : "conversations";
     const q = query(
       collection(db, path, convId, "messages"),
       orderBy("createdAt"),
       limit(50),
     );
     return onSnapshot(q, (snap) => {
-      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      setMessages(
+        snap.docs.map((d) => ({ id: d.id, ...d.data() } as Message)),
+      );
       setTimeout(
         () => scrollRef.current?.scrollIntoView({ behavior: "smooth" }),
         100,
@@ -619,25 +732,31 @@ export default function ChatMain() {
     });
   }, [user, selectedUser]);
 
-  const sendMessage = async (e) => {
+  const sendMessage = async (
+    e: React.FormEvent<HTMLFormElement>,
+  ): Promise<void> => {
     e.preventDefault();
     if (!newMessage.trim() || !selectedUser) return;
-    const convId = selectedUser.isGroup
-      ? selectedUser.id
-      : getConversationId(user.uid, selectedUser.uid);
-    const path = selectedUser.isGroup ? "groups" : "conversations";
+    const convId =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? selectedUser.id
+        : getConversationId(user!.uid, (selectedUser as SelectedUser).uid);
+    const path =
+      "isGroup" in selectedUser && selectedUser.isGroup
+        ? "groups"
+        : "conversations";
     const text = newMessage;
     setNewMessage("");
     await addDoc(collection(db, path, convId, "messages"), {
       text,
       type: "text",
-      uid: user.uid,
-      senderName: user.displayName,
+      uid: user!.uid,
+      senderName: user!.displayName,
       createdAt: serverTimestamp(),
     });
   };
 
-  const filteredUsers = useMemo(() => {
+  const filteredUsers = useMemo<AppUser[]>(() => {
     return allUsers.filter((u) =>
       u.displayName?.toLowerCase().includes(searchQuery.toLowerCase()),
     );
@@ -831,7 +950,9 @@ export default function ChatMain() {
             <input
               autoFocus
               value={newGroupName}
-              onChange={(e) => setNewGroupName(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setNewGroupName(e.target.value)
+              }
               placeholder="e.g. ClassRoom"
               className="w-full bg-white/5 border border-white/10 rounded-xl p-4 text-sm outline-none focus:border-[#7eff38] mb-6"
             />
@@ -860,7 +981,7 @@ export default function ChatMain() {
         >
           <div
             className="relative w-full h-full md:max-w-md md:h-[90vh] flex flex-col"
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e: React.MouseEvent) => e.stopPropagation()}
           >
             <div className="absolute top-0 w-full h-1.5 flex gap-1 p-2 z-30">
               <div className="flex-1 h-full bg-white/20 rounded-full overflow-hidden">
@@ -885,7 +1006,9 @@ export default function ChatMain() {
               <div className="flex items-center gap-3">
                 {activeStory.userId === user?.uid && (
                   <button
-                    onClick={(e) => deleteStory(e, activeStory.id)}
+                    onClick={(e: React.MouseEvent) =>
+                      deleteStory(e, activeStory.id)
+                    }
                     className="text-white/50 hover:text-red-500 transition-colors"
                   >
                     <svg
@@ -996,7 +1119,9 @@ export default function ChatMain() {
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                setSearchQuery(e.target.value)
+              }
               placeholder="Search nodes..."
               className="w-full bg-white/5 border border-white/5 rounded-xl py-3 px-4 text-xs outline-none focus:border-[#7eff38]/30 transition-all"
             />
@@ -1010,7 +1135,7 @@ export default function ChatMain() {
                   setSelectedUser(g);
                   setIsSidebarOpen(false);
                 }}
-                className={`p-3 rounded-2xl flex items-center gap-4 cursor-pointer transition-all ${selectedUser?.id === g.id ? "bg-[#7eff38] text-black" : "bg-[#7eff38]/5 border border-[#7eff38]/10 hover:bg-[#7eff38]/20"}`}
+                className={`p-3 rounded-2xl flex items-center gap-4 cursor-pointer transition-all ${selectedUser && "id" in selectedUser && selectedUser.id === g.id ? "bg-[#7eff38] text-black" : "bg-[#7eff38]/5 border border-[#7eff38]/10 hover:bg-[#7eff38]/20"}`}
               >
                 <div className="w-10 h-10 rounded-full bg-black/20 flex items-center justify-center font-black text-[#7eff38]">
                   G
@@ -1030,10 +1155,10 @@ export default function ChatMain() {
               <div key={u.uid} className="flex items-center gap-2">
                 <div
                   onClick={() => {
-                    setSelectedUser(u);
+                    setSelectedUser(u as SelectedUser);
                     setIsSidebarOpen(false);
                   }}
-                  className={`flex-1 p-3 rounded-2xl flex items-center gap-4 cursor-pointer transition-all ${selectedUser?.uid === u.uid ? "bg-[#7eff38] text-black" : "hover:bg-white/5"}`}
+                  className={`flex-1 p-3 rounded-2xl flex items-center gap-4 cursor-pointer transition-all ${selectedUser && "uid" in selectedUser && selectedUser.uid === u.uid ? "bg-[#7eff38] text-black" : "hover:bg-white/5"}`}
                 >
                   <Avatar
                     src={u.photoURL}
@@ -1047,7 +1172,7 @@ export default function ChatMain() {
                       {u.displayName}
                     </p>
                     <p
-                      className={`text-[10px] font-black ${selectedUser?.uid === u.uid ? "opacity-60" : "text-[#7eff38]"}`}
+                      className={`text-[10px] font-black ${selectedUser && "uid" in selectedUser && selectedUser.uid === u.uid ? "opacity-60" : "text-[#7eff38]"}`}
                     >
                       {onlineStatus[u.uid]?.state === "online"
                         ? "ACTIVE"
@@ -1090,28 +1215,30 @@ export default function ChatMain() {
                 >
                   Back
                 </button>
-                {selectedUser.isGroup ? (
+                {"isGroup" in selectedUser && selectedUser.isGroup ? (
                   <div className="w-10 h-10 rounded-full bg-[#7eff38] text-black flex items-center justify-center font-black">
                     G
                   </div>
                 ) : (
                   <Avatar
-                    src={selectedUser.photoURL}
-                    name={selectedUser.displayName}
+                    src={(selectedUser as SelectedUser).photoURL}
+                    name={(selectedUser as SelectedUser).displayName}
                     size="w-10 h-10"
                   />
                 )}
                 <div className="flex-1">
                   <h2 className="font-black text-sm uppercase tracking-widest">
-                    {selectedUser.displayName || selectedUser.name}
+                    {"isGroup" in selectedUser && selectedUser.isGroup
+                      ? (selectedUser as Group).name
+                      : (selectedUser as SelectedUser).displayName}
                   </h2>
                   <span className="text-[#7eff38] text-[9px] font-black uppercase tracking-tighter">
-                    {selectedUser.isGroup
+                    {"isGroup" in selectedUser && selectedUser.isGroup
                       ? "Encrypted Group"
                       : "Secure Connection"}
                   </span>
                 </div>
-                {!selectedUser.isGroup && (
+                {!("isGroup" in selectedUser && selectedUser.isGroup) && (
                   <button
                     onClick={initiateCall}
                     disabled={isCallActive}
@@ -1132,23 +1259,25 @@ export default function ChatMain() {
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
-                    className={`flex flex-col ${msg.uid === user.uid ? "items-end" : "items-start"}`}
+                    className={`flex flex-col ${msg.uid === user!.uid ? "items-end" : "items-start"}`}
                   >
-                    {selectedUser.isGroup && msg.uid !== user.uid && (
-                      <span className="text-[9px] font-black uppercase opacity-40 mb-1 ml-2">
-                        {msg.senderName}
-                      </span>
-                    )}
+                    {"isGroup" in selectedUser &&
+                      selectedUser.isGroup &&
+                      msg.uid !== user!.uid && (
+                        <span className="text-[9px] font-black uppercase opacity-40 mb-1 ml-2">
+                          {msg.senderName}
+                        </span>
+                      )}
                     {msg.type === "voice" ? (
                       <VoiceMessagePlayer
-                        audioUrl={msg.audioData}
-                        isOwn={msg.uid === user.uid}
-                        canDelete={msg.uid === user.uid}
+                        audioUrl={msg.audioData ?? ""}
+                        isOwn={msg.uid === user!.uid}
+                        canDelete={msg.uid === user!.uid}
                         onDelete={() => deleteMessage(msg.id)}
                       />
                     ) : (
                       <div
-                        className={`max-w-[80%] px-4 py-2 rounded-2xl text-sm font-medium ${msg.uid === user.uid ? "bg-[#7eff38] text-black rounded-tr-none shadow-lg shadow-[#7eff38]/10" : "bg-[#21262d] text-white border border-white/5 rounded-tl-none shadow-xl shadow-black/20"}`}
+                        className={`max-w-[80%] px-4 py-2 rounded-2xl text-sm font-medium ${msg.uid === user!.uid ? "bg-[#7eff38] text-black rounded-tr-none shadow-lg shadow-[#7eff38]/10" : "bg-[#21262d] text-white border border-white/5 rounded-tl-none shadow-xl shadow-black/20"}`}
                       >
                         {msg.text}
                       </div>
@@ -1179,7 +1308,9 @@ export default function ChatMain() {
                 ) : (
                   <input
                     value={newMessage}
-                    onChange={(e) => setNewMessage(e.target.value)}
+                    onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+                      setNewMessage(e.target.value)
+                    }
                     className="flex-1 bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-[#7eff38]/40 transition-all text-white font-medium"
                     placeholder="Message stream..."
                   />

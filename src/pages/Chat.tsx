@@ -1,9 +1,12 @@
+import { FC } from "react";
 import ChatMain from "../components/ChatMain";
 
-export default function Chat() {
+const Chat: FC = () => {
   return (
     <>
       <ChatMain />
     </>
   );
-}
+};
+
+export default Chat;
